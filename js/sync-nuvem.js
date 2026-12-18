@@ -64,7 +64,6 @@
       .onSnapshot(
         (doc) => {
           if (!doc.exists) {
-            // Se a nuvem ainda não tem essa chave, mas o aparelho tem, sobe automaticamente
             const localExistente = localStorage.getItem(chave);
             if (localExistente) {
               db.collection(COLECAO)
@@ -88,35 +87,45 @@
           setItemOriginal.call(localStorage, chave, dados.valor);
           aplicandoDaNuvem = false;
 
-          // Dispara alerta quando a fila atualiza e alguém é chamado/vai para a cadeira
+          // Dispara alerta quando a fila muda (usando clienteId real)
           if (chave === 'naregua_fila_v2' && atualLocal) {
             try {
               const antes = JSON.parse(atualLocal);
               const depois = JSON.parse(dados.valor);
-              const listaAntes = Array.isArray(antes) ? antes : Object.values(antes || {}).flat();
-              const listaDepois = Array.isArray(depois) ? depois : Object.values(depois || {}).flat();
 
-              const mapaAntes = new Map(listaAntes.map((item) => [item.id || item.nome, item]));
-              listaDepois.forEach((item) => {
-                const anterior = mapaAntes.get(item.id || item.nome);
-                if (!anterior) return;
-                const statusAntes = String(anterior.status || '').toLowerCase();
-                const statusDepois = String(item.status || '').toLowerCase();
+              if (Array.isArray(antes) && Array.isArray(depois)) {
+                const idsDepois = new Set(depois.map((item) => item.clienteId || item.id));
+                const idsAntes = new Set(antes.map((item) => item.clienteId || item.id));
 
-                if (
-                  statusAntes !== statusDepois &&
-                  (statusDepois.includes('cadeira') ||
-                    statusDepois.includes('atend') ||
-                    statusDepois.includes('chamad'))
-                ) {
+                // 1) Se alguém que estava na fila saiu (foi chamado para a cadeira)
+                const chamado = antes.find((item) => !idsDepois.has(item.clienteId || item.id));
+                if (chamado) {
                   window.NaReguaAlerta?.disparar?.({
                     titulo: 'Sua vez chegou!',
-                    mensagem: `${item.nome || 'Cliente'}, pode ir para a cadeira!`,
+                    mensagem: `${chamado.nome || 'Cliente'}, pode ir para a cadeira!`,
                     tipo: 'fila',
                     tag: 'naregua-cadeira'
                   });
+                } else if (depois.length > 0 && antes.length > 0) {
+                  // 2) Se o primeiro da fila mudou (virou o próximo)
+                  const novoPrimeiro = depois[0];
+                  const antigoPrimeiro = antes[0];
+                  if (
+                    novoPrimeiro &&
+                    antigoPrimeiro &&
+                    (novoPrimeiro.clienteId || novoPrimeiro.id) !==
+                      (antigoPrimeiro.clienteId || antigoPrimeiro.id) &&
+                    idsAntes.has(novoPrimeiro.clienteId || novoPrimeiro.id)
+                  ) {
+                    window.NaReguaAlerta?.disparar?.({
+                      titulo: 'Você é o próximo!',
+                      mensagem: `${novoPrimeiro.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
+                      tipo: 'fila',
+                      tag: 'naregua-proximo'
+                    });
+                  }
                 }
-              });
+              }
             } catch (_) {}
           }
 
