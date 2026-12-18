@@ -217,3 +217,19 @@ textarea:focus {
     transition-duration: 0.01ms !important;
   }
 }
+/* Trava o app fixo sem zoom e sem balanço lateral */
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+  touch-action: manipulation;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Impede o zoom automático ao clicar em campos no iOS / Android */
+input,
+select,
+textarea {
+  font-size: 16px !important;
+}

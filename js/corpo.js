@@ -16,6 +16,9 @@
   const eventoSessao = cfg.eventoSessao || 'naregua:sessao-alterada';
   const eventoEstado = cfg.eventoEstado || 'naregua:estado-alterado';
 
+  const DIAS_VALIDADE = 30;
+  const MS_DIA = 24 * 60 * 60 * 1000;
+
   const CONTEUDO_PERFIL = {
     'aba-cliente': { titulo: 'Cliente', descricao: 'Fila e check-in.' },
     'aba-barbeiro': { titulo: 'Barbeiro', descricao: 'Atendimento da cadeira.' },
@@ -55,6 +58,19 @@
 
   function normalizarUsuario(valor) {
     return String(valor || '').trim().toLowerCase().replace(/^@+/, '');
+  }
+
+  function normalizarContaValidade(conta) {
+    if (!conta || conta.perfil !== 'barbeiro') return conta;
+    const agora = Date.now();
+    const criadoEm = Number(conta.criadoEm) || agora;
+    const expiraEm = Number(conta.expiraEm) || criadoEm + DIAS_VALIDADE * MS_DIA;
+    return {
+      ...conta,
+      criadoEm,
+      expiraEm,
+      suspensa: expiraEm <= agora
+    };
   }
 
   function lerJson(chave, fallback) {
@@ -126,14 +142,14 @@
     const mapa = new Map();
     contasIniciais.forEach((c) => {
       const k = normalizarUsuario(c.usuario || c.id);
-      if (k) mapa.set(k, { ...c });
+      if (k) mapa.set(k, normalizarContaValidade({ ...c }));
     });
     if (Array.isArray(contasSalvas)) {
       contasSalvas.forEach((c) => {
         if (!c) return;
         const user = c.usuario || (c.email ? String(c.email).split('@')[0] : '');
         const k = normalizarUsuario(user || c.id);
-        if (k) mapa.set(k, { ...c, usuario: user || k });
+        if (k) mapa.set(k, normalizarContaValidade({ ...c, usuario: user || k }));
       });
     }
     const lista = Array.from(mapa.values());
@@ -142,7 +158,8 @@
   }
 
   function salvarContas(lista) {
-    salvarJson(chaves.contas, lista);
+    const normalizadas = (Array.isArray(lista) ? lista : []).map((c) => normalizarContaValidade(c));
+    salvarJson(chaves.contas, normalizadas);
     emitirEstado();
   }
 
@@ -307,21 +324,22 @@
 
   function definirStatusLoja(barbeiroId, aberta) {
     const sessao = obterSessao();
-    if (!sessao || (sessao.perfil !== 'barbeiro' && sessao.perfil !== 'admin')) return;
-    const idAlvo = barbeiroId || sessao.barbeiroId || sessao.id;
+    const idAlvo = String(barbeiroId || sessao?.barbeiroId || sessao?.id || 'barb-1').toLowerCase();
     const mapa = lerJson(chaves.statusLoja, {});
     mapa[idAlvo] = { aberta: Boolean(aberta), atualizadoEm: Date.now() };
     salvarJson(chaves.statusLoja, mapa);
 
-    enviarNotificacao({
-      destinoPerfil: 'todos',
-      barbeiroId: idAlvo,
-      titulo: aberta ? '🟢 Barbearia aberta!' : '🔴 Barbearia fechada',
-      mensagem: aberta
-        ? `A cadeira ${idAlvo} abriu para novos check-ins.`
-        : `A cadeira ${idAlvo} encerrou novos check-ins.`,
-      tipo: 'padrao'
-    });
+    if (sessao && (sessao.perfil === 'barbeiro' || sessao.perfil === 'admin')) {
+      enviarNotificacao({
+        destinoPerfil: 'todos',
+        barbeiroId: idAlvo,
+        titulo: aberta ? '🟢 Barbearia aberta!' : '🔴 Barbearia fechada',
+        mensagem: aberta
+          ? `A cadeira ${idAlvo} abriu para novos check-ins.`
+          : `A cadeira ${idAlvo} encerrou novos check-ins.`,
+        tipo: 'padrao'
+      });
+    }
 
     emitirEstado();
     window.NaReguaBarbeiro?.renderizar?.();
@@ -1202,6 +1220,14 @@
         return;
       }
 
+      if (conta.perfil === 'barbeiro') {
+        const val = normalizarContaValidade(conta);
+        if (val.expiraEm && Date.now() >= Number(val.expiraEm)) {
+          erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Solicite renovação ao admin.';
+          return;
+        }
+      }
+
       erroEl.textContent = '';
       definirSessao({
         id: conta.id,
@@ -1273,4 +1299,6 @@
     abrirContaModal,
     sair: () => definirSessao(null)
   };
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 })();

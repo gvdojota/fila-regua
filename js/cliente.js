@@ -43,6 +43,16 @@
     return String(lerJson(CHAVE_BARBEARIA_ID, '') || '').trim().toLowerCase();
   }
 
+  function barbeiroEstaSuspenso(barbeiroId) {
+    const id = String(barbeiroId || '').trim().toLowerCase();
+    const contas = window.NaReguaCorpo?.lerContas?.() || [];
+    const conta = contas.find(
+      (c) => c && c.perfil === 'barbeiro' && String(c.barbeiroId || c.id || '').trim().toLowerCase() === id
+    );
+    if (!conta) return false;
+    return Boolean(conta.suspensa) || (Number(conta.expiraEm) > 0 && Date.now() >= Number(conta.expiraEm));
+  }
+
   function obterPixLoja(barbeiroId = '') {
     const pixModulo = window.NaReguaPix?.obterPix?.(barbeiroId);
     const salvo = lerJson(CHAVE_PIX_LOJA, null);
@@ -104,10 +114,12 @@
       .filter((c) => c && c.perfil === 'barbeiro')
       .map((c) => ({
         id: String(c.barbeiroId || c.id || '').toLowerCase(),
-        nome: c.nome || c.usuario || 'Barbeiro'
+        nome: c.nome || c.usuario || 'Barbeiro',
+        expiraEm: Number(c.expiraEm) || 0,
+        suspensa: Boolean(c.suspensa) || (Number(c.expiraEm) > 0 && Date.now() >= Number(c.expiraEm))
       }))
       .filter((b) => b.id);
-    return lista.length ? lista : [{ id: 'barb-1', nome: 'Barbeiro 01' }];
+    return lista.length ? lista : [{ id: 'barb-1', nome: 'Barbeiro 01', expiraEm: 0, suspensa: false }];
   }
 
   function formatarMoeda(v) {
@@ -182,7 +194,7 @@
                 ${barbeiros
                   .map(
                     (b) =>
-                      `<option value="${b.id}" ${b.id === barbPadrao.id ? 'selected' : ''}>${b.nome} (${b.id})</option>`
+                      `<option value="${b.id}" ${b.id === barbPadrao.id ? 'selected' : ''}>${b.nome} (${b.id})${b.suspensa ? ' · Suspensa' : ''}</option>`
                   )
                   .join('')}
               </select>
@@ -242,6 +254,11 @@
       }
 
       const barbObj = barbeiros.find((b) => b.id === barbId) || barbPadrao;
+      if (barbeiroEstaSuspenso(barbObj.id)) {
+        if (erroEl) erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Aguarde a renovação do admin.';
+        return;
+      }
+
       const st = window.NaReguaCorpo?.obterStatusLoja?.(barbObj.id);
       if (st && st.aberta === false) {
         if (erroEl) erroEl.textContent = 'Esta barbearia está fechada no momento.';
@@ -281,9 +298,10 @@
     });
   }
 
-  function renderizarCheckin(sec, sessao, barbeiroObj, aberta, registroAtual, SERVICOS) {
+  function renderizarCheckin(sec, sessao, barbeiroObj, aberta, suspensa, registroAtual, SERVICOS) {
     const pix = obterPixLoja(barbeiroObj.id);
     const qrSrc = pix.qrUrl || '';
+    const bloqueada = suspensa || !aberta;
 
     sec.innerHTML = `
       <article class="cartao-corpo">
@@ -293,16 +311,18 @@
         </div>
         <p style="margin-top:6px;">
           ${
-            aberta
-              ? 'Escolha o serviço desejado para entrar na fila.'
-              : 'Esta barbearia está fechada para novos check-ins no momento.'
+            suspensa
+              ? 'Esta barbearia está suspensa por vencimento dos 30 dias. Aguarde a renovação do admin.'
+              : aberta
+                ? 'Escolha o serviço desejado para entrar na fila.'
+                : 'Esta barbearia está fechada para novos check-ins no momento.'
           }
         </p>
 
         <form id="formCheckinCliente" class="auth-form" style="margin-top:14px;">
           <label class="auth-campo">
             <span>Serviço</span>
-            <select id="selectServicoCliente" ${registroAtual ? 'disabled' : ''}>
+            <select id="selectServicoCliente" ${registroAtual || bloqueada ? 'disabled' : ''}>
               ${SERVICOS.map(
                 (s) =>
                   `<option value="${s.id}">${s.nome} · ${formatarMoeda(s.preco)} · ~${s.minutos} min</option>`
@@ -318,8 +338,12 @@
                   </div>
                   <button type="button" id="btnSairFila" class="btn-perigo-conta">Sair da fila</button>
                 `
-              : `<button type="submit" class="auth-submit" ${aberta ? '' : 'disabled'}>${
-                  aberta ? 'Confirmar Check-in na Fila' : 'Cadeira fechada'
+              : `<button type="submit" class="auth-submit" ${bloqueada ? 'disabled' : ''}>${
+                  suspensa
+                    ? 'Barbearia suspensa'
+                    : aberta
+                      ? 'Confirmar Check-in na Fila'
+                      : 'Cadeira fechada'
                 }</button>`
           }
         </form>
@@ -410,6 +434,10 @@
 
     document.getElementById('formCheckinCliente')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (barbeiroEstaSuspenso(barbeiroObj.id)) {
+        window.alert('Esta barbearia está suspensa por vencimento dos 30 dias. Aguarde a renovação do admin.');
+        return;
+      }
       const st = window.NaReguaCorpo?.obterStatusLoja?.(barbeiroObj.id);
       if (st && st.aberta === false) return;
 
@@ -577,6 +605,7 @@
     const SERVICOS = obterServicos();
     const statusBarb = window.NaReguaCorpo?.obterStatusLoja?.(alvoBarb.id);
     const aberta = statusBarb ? statusBarb.aberta !== false : true;
+    const suspensa = barbeiroEstaSuspenso(alvoBarb.id);
 
     const filaCompleta = lerFila();
     const filaBarbeiro = filaCompleta.filter((i) => (i.barbeiroId || 'barb-1') === alvoBarb.id);
@@ -593,7 +622,7 @@
     if (catalogoAtivo === 'fila') {
       renderizarFila(sec, sessao, alvoBarb, filaBarbeiro, SERVICOS);
     } else {
-      renderizarCheckin(sec, sessao, alvoBarb, aberta, registroAtual, SERVICOS);
+      renderizarCheckin(sec, sessao, alvoBarb, aberta, suspensa, registroAtual, SERVICOS);
     }
   }
 

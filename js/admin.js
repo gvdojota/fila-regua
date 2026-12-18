@@ -6,6 +6,10 @@
   const CHAVE_BONUS_CORTES = 'naregua_bonus_cortes_v2';
   const CHAVE_BACKUP_META = 'naregua_backup_meta_v2';
 
+  const DIAS_VALIDADE = 30;
+  const MS_DIA = 24 * 60 * 60 * 1000;
+  const ALERTA_DIAS = 10;
+
   let catalogoAtivo = 'catalogo';
   let subabaCatalogo = 'contas';
   let subabaRel = 'hoje';
@@ -49,15 +53,89 @@
     return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   }
 
+  function normalizarId(v) {
+    return String(v || '').trim().toLowerCase();
+  }
+
+  function garantirValidadeBarbeiro(conta) {
+    if (!conta || conta.perfil !== 'barbeiro') return conta;
+    const agora = Date.now();
+    const criadoEm = Number(conta.criadoEm) || agora;
+    const expiraEm = Number(conta.expiraEm) || criadoEm + DIAS_VALIDADE * MS_DIA;
+    return {
+      ...conta,
+      criadoEm,
+      expiraEm,
+      suspensa: expiraEm <= agora
+    };
+  }
+
+  function obterStatusValidade(conta) {
+    const agora = Date.now();
+    const expiraEm = Number(conta?.expiraEm) || agora + DIAS_VALIDADE * MS_DIA;
+    const diasRestantes = Math.ceil((expiraEm - agora) / MS_DIA);
+
+    if (diasRestantes <= 0) {
+      return {
+        diasRestantes: 0,
+        suspensa: true,
+        alerta: true,
+        texto: 'Suspensa (0d)',
+        bg: 'rgba(239,68,68,0.20)',
+        color: '#f87171',
+        border: 'rgba(248,113,113,0.65)'
+      };
+    }
+
+    if (diasRestantes <= ALERTA_DIAS) {
+      return {
+        diasRestantes,
+        suspensa: false,
+        alerta: true,
+        texto: `${diasRestantes}d restantes`,
+        bg: 'rgba(239,68,68,0.18)',
+        color: '#f87171',
+        border: 'rgba(248,113,113,0.6)'
+      };
+    }
+
+    return {
+      diasRestantes,
+      suspensa: false,
+      alerta: false,
+      texto: `${diasRestantes}d restantes`,
+      bg: 'rgba(22,163,74,0.16)',
+      color: '#4ade80',
+      border: 'rgba(74,222,128,0.45)'
+    };
+  }
+
+  function renovarValidade30Dias(conta) {
+    const agora = Date.now();
+    const base = Math.max(agora, Number(conta?.expiraEm) || 0);
+    return {
+      ...conta,
+      criadoEm: Number(conta?.criadoEm) || agora,
+      expiraEm: base + DIAS_VALIDADE * MS_DIA,
+      suspensa: false
+    };
+  }
+
   function obterBarbeiros(contas) {
     const lista = contas
       .filter((c) => c && c.perfil === 'barbeiro')
-      .map((c) => ({
-        id: String(c.barbeiroId || c.id || '').toLowerCase(),
-        nome: c.nome || c.usuario || 'Barbeiro'
-      }))
+      .map((c) => {
+        const validada = garantirValidadeBarbeiro(c);
+        return {
+          id: normalizarId(validada.barbeiroId || validada.id),
+          nome: validada.nome || validada.usuario || 'Barbeiro',
+          conta: validada
+        };
+      })
       .filter((b) => b.id);
-    return lista.length ? lista : [{ id: 'barb-1', nome: 'Barbeiro 01' }];
+    return lista.length
+      ? lista
+      : [{ id: 'barb-1', nome: 'Barbeiro 01', conta: garantirValidadeBarbeiro({ perfil: 'barbeiro' }) }];
   }
 
   function obterHistorico() {
@@ -83,7 +161,7 @@
     const raw = item.statusPagamento || 'pendente';
     if (raw === 'pago') return 'pago';
     if (raw === 'nao_pago') return 'nao_pago';
-    const st = window.NaReguaCorpo?.obterStatusLoja?.(item.barbeiroId || 'barb-1');
+    const st = window.NaReguaCorpo?.obterStatusLoja?.(normalizarId(item.barbeiroId || 'barb-1'));
     const aberta = st ? st.aberta !== false : true;
     const mesmoDia =
       item.concluidoEm &&
@@ -180,7 +258,8 @@
 
     const historico = obterHistorico();
     const histFiltrado = historico.filter((h) => {
-      if (barbeiroHistSelecionado !== 'todos' && (h.barbeiroId || 'barb-1') !== barbeiroHistSelecionado) {
+      const barbItem = normalizarId(h.barbeiroId || 'barb-1');
+      if (barbeiroHistSelecionado !== 'todos' && barbItem !== normalizarId(barbeiroHistSelecionado)) {
         return false;
       }
       const st = statusEfetivoHist(h);
@@ -192,9 +271,9 @@
         if (filtroPeriodoHist === 'hoje') {
           if (new Date(ts).toDateString() !== new Date(agora).toDateString()) return false;
         } else if (filtroPeriodoHist === '7d') {
-          if (ts < agora - 7 * 24 * 60 * 60 * 1000) return false;
+          if (ts < agora - 7 * MS_DIA) return false;
         } else if (filtroPeriodoHist === '30d') {
-          if (ts < agora - 30 * 24 * 60 * 60 * 1000) return false;
+          if (ts < agora - DIAS_VALIDADE * MS_DIA) return false;
         }
       }
       return true;
@@ -229,7 +308,7 @@
           <div class="subfiltros-barra" style="margin-top:10px;">
             <select id="filtroBarbHistAdmin">
               <option value="todos" ${barbeiroHistSelecionado === 'todos' ? 'selected' : ''}>Todos os IDs</option>
-              ${barbeiros.map((b) => `<option value="${b.id}" ${barbeiroHistSelecionado === b.id ? 'selected' : ''}>${b.nome} (${b.id})</option>`).join('')}
+              ${barbeiros.map((b) => `<option value="${b.id}" ${barbeiroHistSelecionado === b.id ? 'selected' : ''}>${escaparHtml(b.nome)} (${escaparHtml(b.id)})</option>`).join('')}
             </select>
             <select id="filtroPgtoHistAdmin">
               <option value="todos" ${filtroPgtoHist === 'todos' ? 'selected' : ''}>Todos status</option>
@@ -259,7 +338,7 @@
                       return `
                   <li class="painel-item" style="border-color:${bdg.border};">
                     <div class="painel-item-topo">
-                      <span>${escaparHtml(h.barbeiroId || 'barb-1')} · ${h.concluidoEm ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span>
+                      <span>${escaparHtml(normalizarId(h.barbeiroId || 'barb-1'))} · ${h.concluidoEm ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span>
                       <span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${bdg.bg};color:${bdg.color};border:1px solid ${bdg.border};">${bdg.label}</span>
                     </div>
                     <strong>${escaparHtml(h.clienteNome)}</strong>
@@ -312,10 +391,10 @@
           <div class="painel-topo">
             <div>
               <h2 style="margin:0;">Barbearias e IDs (${barbeiros.length})</h2>
-              <p style="margin:4px 0 0;">Fila total ativa: <strong>${fila.length}</strong> cliente(s).</p>
+              <p style="margin:4px 0 0;">Fila total ativa: <strong>${fila.length}</strong> cliente(s) · Validade padrão: <strong>30d</strong>.</p>
             </div>
             <button type="button" id="btnToggleFormBarb" class="btn-chamar">
-              ${formNovoBarbeiroAberto ? 'Fechar' : '+ Novo barbeiro'}
+              ${formNovoBarbeiroAberto ? 'Fechar' : '+ Nova barbearia'}
             </button>
           </div>
 
@@ -327,7 +406,7 @@
               <label class="auth-campo"><span>ID da barbearia</span><input type="text" id="novoBarbId" required placeholder="ex: barb-2" /></label>
               <label class="auth-campo"><span>Usuário de login</span><input type="text" id="novoBarbUsuario" required placeholder="ex: barb2" /></label>
               <label class="auth-campo"><span>Senha</span><input type="text" id="novoBarbSenha" value="123" required /></label>
-              <button type="submit" class="auth-submit">Criar barbeiro e ID</button>
+              <button type="submit" class="auth-submit">Criar barbearia (30 dias)</button>
             </form>
           `
               : ''
@@ -345,16 +424,21 @@
                 .map((b) => {
                   const st = window.NaReguaCorpo?.obterStatusLoja?.(b.id);
                   const aberta = st ? st.aberta !== false : true;
-                  const qtdFila = fila.filter((i) => (i.barbeiroId || 'barb-1') === b.id).length;
+                  const val = obterStatusValidade(b.conta);
+                  const qtdFila = fila.filter((i) => normalizarId(i.barbeiroId || 'barb-1') === b.id).length;
                   const editando = barbeiroEditandoId === b.id;
                   const urlId = window.NaReguaPix?.construirUrlBarbearia?.(b.id) || '';
+                  const vencTexto = new Date(Number(b.conta.expiraEm || Date.now())).toLocaleDateString('pt-BR');
                   return `
-                    <li class="painel-item">
+                    <li class="painel-item" style="${val.alerta ? `border-color:${val.border};` : ''}">
                       <div class="painel-item-topo">
                         <strong>${escaparHtml(b.nome)} (${escaparHtml(b.id)})</strong>
-                        <span class="subfiltro-chip ${aberta ? 'ativo' : ''}">${aberta ? 'Aberta' : 'Fechada'}</span>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                          <span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${val.bg};color:${val.color};border:1px solid ${val.border};">${val.texto}</span>
+                          <span class="subfiltro-chip ${!val.suspensa && aberta ? 'ativo' : ''}">${val.suspensa ? 'Suspensa' : aberta ? 'Aberta' : 'Fechada'}</span>
+                        </div>
                       </div>
-                      <span>${qtdFila} na fila</span>
+                      <span>${qtdFila} na fila · Vence em ${vencTexto}</span>
                       ${urlId ? `<small class="fila-card-meta" style="display:block;word-break:break-all;margin-top:4px;">URL: ${escaparHtml(urlId)}</small>` : ''}
                       ${
                         editando
@@ -369,7 +453,8 @@
                       `
                           : `
                         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-                          <button type="button" class="btn-acao-sm btn-editar" data-toggle-barb="${escaparHtml(b.id)}" data-aberta="${aberta ? '1' : '0'}">${aberta ? 'Fechar cadeira' : 'Abrir cadeira'}</button>
+                          <button type="button" class="btn-acao-sm" data-renovar-barb="${escaparHtml(b.id)}" style="background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.45);">Renovar +30d</button>
+                          <button type="button" class="btn-acao-sm btn-editar" data-toggle-barb="${escaparHtml(b.id)}" data-aberta="${aberta ? '1' : '0'}" ${val.suspensa ? 'disabled' : ''}>${aberta ? 'Fechar cadeira' : 'Abrir cadeira'}</button>
                           <button type="button" class="btn-acao-sm btn-editar" data-edit-barb="${escaparHtml(b.id)}">Renomear</button>
                           <button type="button" class="btn-acao-sm btn-editar" data-copiar-url-barb="${escaparHtml(b.id)}">Copiar URL</button>
                           ${b.id !== 'barb-1' ? `<button type="button" class="btn-acao-sm btn-remover" data-del-barb="${escaparHtml(b.id)}">Excluir</button>` : ''}
@@ -398,8 +483,8 @@
               <input type="search" id="buscaContaAdmin" value="${escaparHtml(buscaConta)}" placeholder="Buscar nome, usuário ou ID..." style="flex:1;min-width:180px;" />
               <select id="filtroTipoContaAdmin">
                 <option value="todos" ${filtroTipoConta === 'todos' ? 'selected' : ''}>Todos</option>
-                <option value="cliente" ${filtroTipoConta === 'cliente' ? 'selected' : ''}>Clientes</option>
                 <option value="barbeiro" ${filtroTipoConta === 'barbeiro' ? 'selected' : ''}>Barbeiros</option>
+                <option value="cliente" ${filtroTipoConta === 'cliente' ? 'selected' : ''}>Clientes</option>
                 <option value="admin" ${filtroTipoConta === 'admin' ? 'selected' : ''}>Admins</option>
               </select>
             </div>
@@ -407,22 +492,26 @@
               ${
                 contasFiltradas.length
                   ? contasFiltradas
-                      .map(
-                        (c) => `
-                  <li class="painel-item">
+                      .map((c) => {
+                        const ehBarb = c.perfil === 'barbeiro';
+                        const val = ehBarb ? obterStatusValidade(garantirValidadeBarbeiro(c)) : null;
+                        return `
+                  <li class="painel-item" style="${val?.alerta ? `border-color:${val.border};` : ''}">
                     <div class="painel-item-topo">
                       <strong>${escaparHtml(c.nome || c.usuario)}</strong>
-                      <span class="subfiltro-chip">${escaparHtml(c.perfil)}</span>
+                      <div style="display:flex;gap:6px;align-items:center;">
+                        ${val ? `<span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${val.bg};color:${val.color};border:1px solid ${val.border};">${val.texto}</span>` : ''}
+                        <span class="subfiltro-chip">${escaparHtml(c.perfil)}</span>
+                      </div>
                     </div>
                     <span>@${escaparHtml(c.usuario)}${c.barbeiroId ? ` · ID: ${escaparHtml(c.barbeiroId)}` : ''}</span>
-                    ${
-                      c.perfil !== 'admin'
-                        ? `<div style="margin-top:6px;"><button type="button" class="btn-acao-sm btn-remover" data-del-conta="${escaparHtml(c.id)}">Remover conta</button></div>`
-                        : ''
-                    }
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                      ${ehBarb ? `<button type="button" class="btn-acao-sm" data-renovar-barb="${escaparHtml(normalizarId(c.barbeiroId || c.id))}" style="background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.45);">Renovar +30d</button>` : ''}
+                      ${c.perfil !== 'admin' ? `<button type="button" class="btn-acao-sm btn-remover" data-del-conta="${escaparHtml(c.id)}">Remover conta</button>` : ''}
+                    </div>
                   </li>
-                `
-                      )
+                `;
+                      })
                       .join('')
                   : '<li class="painel-item"><span>Nenhuma conta encontrada.</span></li>'
               }
@@ -439,11 +528,11 @@
   function renderizarRelatorio(barbeiros) {
     const historico = obterHistorico();
     const agora = Date.now();
-    const dias = subabaRel === 'mensal' ? 30 : subabaRel === '7d' ? 7 : 1;
-    const corteMs = agora - dias * 24 * 60 * 60 * 1000;
+    const dias = subabaRel === 'mensal' ? DIAS_VALIDADE : subabaRel === '7d' ? 7 : 1;
+    const corteMs = agora - dias * MS_DIA;
 
     const filtrados = historico.filter((h) => {
-      if (barbeiroRelSelecionado !== 'todos' && (h.barbeiroId || 'barb-1') !== barbeiroRelSelecionado) {
+      if (barbeiroRelSelecionado !== 'todos' && normalizarId(h.barbeiroId || 'barb-1') !== normalizarId(barbeiroRelSelecionado)) {
         return false;
       }
       const ts = Number(h.concluidoEm || 0);
@@ -467,7 +556,7 @@
         <h2>Relatório Consolidado</h2>
         <select id="selectRelBarbAdmin" style="margin-top:8px;">
           <option value="todos" ${barbeiroRelSelecionado === 'todos' ? 'selected' : ''}>Todas as barbearias</option>
-          ${barbeiros.map((b) => `<option value="${b.id}" ${barbeiroRelSelecionado === b.id ? 'selected' : ''}>${b.nome} (${b.id})</option>`).join('')}
+          ${barbeiros.map((b) => `<option value="${b.id}" ${barbeiroRelSelecionado === b.id ? 'selected' : ''}>${escaparHtml(b.nome)} (${escaparHtml(b.id)})</option>`).join('')}
         </select>
         <p style="margin-top:12px;">Cortes: <strong>${cortes}</strong> · Faturado: <strong>${formatarMoeda(faturado)}</strong> · Ticket médio: <strong>${formatarMoeda(ticket)}</strong></p>
       </article>
@@ -522,7 +611,8 @@
     const sessao = window.NaReguaCorpo?.obterSessao?.();
     if (!sec || !sessao || sessao.perfil !== 'admin') return;
 
-    const contas = window.NaReguaCorpo?.lerContas?.() || [];
+    const contasRaw = window.NaReguaCorpo?.lerContas?.() || [];
+    const contas = contasRaw.map((c) => garantirValidadeBarbeiro(c));
     const barbeiros = obterBarbeiros(contas);
     const fila = lerJson(CHAVE_FILA, []);
 
@@ -643,28 +733,54 @@
     document.getElementById('formCriarBarbeiroAdmin')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const nome = document.getElementById('novoBarbNome')?.value.trim();
-      const barbId = String(document.getElementById('novoBarbId')?.value || '').trim().toLowerCase();
-      const usuario = String(document.getElementById('novoBarbUsuario')?.value || '').trim().toLowerCase();
+      const barbId = normalizarId(document.getElementById('novoBarbId')?.value);
+      const usuario = normalizarId(document.getElementById('novoBarbUsuario')?.value);
       const senha = document.getElementById('novoBarbSenha')?.value || '123';
       if (!nome || !barbId || !usuario) return;
 
+      const agora = Date.now();
       const atual = window.NaReguaCorpo?.lerContas?.() || [];
       atual.push({
-        id: `usr-${Date.now()}`,
+        id: `usr-${agora}`,
         nome,
         usuario,
         senha,
         perfil: 'barbeiro',
-        barbeiroId: barbId
+        barbeiroId: barbId,
+        criadoEm: agora,
+        expiraEm: agora + DIAS_VALIDADE * MS_DIA,
+        suspensa: false
       });
       window.NaReguaCorpo?.salvarContas?.(atual);
+      window.NaReguaCorpo?.definirStatusLoja?.(barbId, true);
       formNovoBarbeiroAberto = false;
       renderizarAdmin();
     });
 
+    sec.querySelectorAll('[data-renovar-barb]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = normalizarId(btn.dataset.renovarBarb);
+        const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((c) => {
+          const cid = normalizarId(c.barbeiroId || c.id);
+          if (c.perfil === 'barbeiro' && cid === id) {
+            return renovarValidade30Dias(garantirValidadeBarbeiro(c));
+          }
+          return c;
+        });
+        window.NaReguaCorpo?.salvarContas?.(atual);
+        window.NaReguaCorpo?.definirStatusLoja?.(id, true);
+        renderizarAdmin();
+      });
+    });
+
     sec.querySelectorAll('[data-toggle-barb]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.toggleBarb;
+        const id = normalizarId(btn.dataset.toggleBarb);
+        const contaBarb = barbeiros.find((b) => b.id === id)?.conta;
+        if (contaBarb && obterStatusValidade(contaBarb).suspensa) {
+          window.alert('Barbearia suspensa por vencimento. Clique em "Renovar +30d" para reativar.');
+          return;
+        }
         const aberta = btn.dataset.aberta === '1';
         window.NaReguaCorpo?.definirStatusLoja?.(id, !aberta);
         renderizarAdmin();
@@ -673,7 +789,7 @@
 
     sec.querySelectorAll('[data-edit-barb]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        barbeiroEditandoId = btn.dataset.editBarb;
+        barbeiroEditandoId = normalizarId(btn.dataset.editBarb);
         renderizarAdmin();
       });
     });
@@ -703,12 +819,12 @@
 
     sec.querySelectorAll('[data-salvar-barb]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.salvarBarb;
+        const id = normalizarId(btn.dataset.salvarBarb);
         const li = btn.closest('.painel-item');
         const novoNome = li?.querySelector('.edit-barb-nome')?.value.trim();
         if (!novoNome) return;
         const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((c) =>
-          c.perfil === 'barbeiro' && String(c.barbeiroId || c.id).toLowerCase() === id
+          c.perfil === 'barbeiro' && normalizarId(c.barbeiroId || c.id) === id
             ? { ...c, nome: novoNome }
             : c
         );
@@ -720,10 +836,10 @@
 
     sec.querySelectorAll('[data-del-barb]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.delBarb;
+        const id = normalizarId(btn.dataset.delBarb);
         if (!window.confirm(`Excluir o barbeiro ${id}?`)) return;
         const atual = (window.NaReguaCorpo?.lerContas?.() || []).filter(
-          (c) => !(c.perfil === 'barbeiro' && String(c.barbeiroId || c.id).toLowerCase() === id)
+          (c) => !(c.perfil === 'barbeiro' && normalizarId(c.barbeiroId || c.id) === id)
         );
         window.NaReguaCorpo?.salvarContas?.(atual);
         renderizarAdmin();
@@ -820,6 +936,7 @@
 
   window.NaReguaAdmin = {
     renderizar: renderizarAdmin,
+    obterStatusValidade,
     definirCatalogo: (cat) => {
       catalogoAtivo = ['catalogo', 'relatorio', 'suporte'].includes(cat) ? cat : 'catalogo';
       renderizarAdmin();
