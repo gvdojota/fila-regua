@@ -35,11 +35,24 @@
     'naregua_bonus_cortes_v2'
   ];
 
-  const ultimoProximoPorBarb =
-    window.__naReguaUltimoProximo || (window.__naReguaUltimoProximo = {});
+  const estadoAlerta =
+    window.__naReguaEstadoAlerta ||
+    (window.__naReguaEstadoAlerta = {
+      ultimoProximo: {},
+      ultimoChamado: {},
+      disparoProx: {}
+    });
+
+  function norm(v) {
+    return String(v || '').trim().toLowerCase();
+  }
 
   function obterIdItem(item) {
     return String(item?.clienteId || item?.id || '').trim();
+  }
+
+  function obterBarbItem(item) {
+    return norm(item?.barbeiroId || 'barb-1') || 'barb-1';
   }
 
   function mesmaPessoa(item, sessao) {
@@ -50,15 +63,14 @@
     const idSessao = String(sessao.id || '').trim();
     if (idItem && idSessao && idItem === idSessao) return true;
 
-    if (item.visitante && sessao.nome) {
-      return (
-        String(item.nome || '').trim().toLowerCase() ===
-        String(sessao.nome || '').trim().toLowerCase()
-      );
+    if (item.visitante && sessao.visitante && sessao.nome) {
+      const barbSessao = norm(localStorage.getItem('naregua_cliente_barbearia_id_v2') || '');
+      const barbOk = !barbSessao || barbSessao === obterBarbItem(item);
+      return barbOk && norm(item.nome) === norm(sessao.nome);
     }
 
-    const usuarioItem = String(item.usuario || '').trim().toLowerCase();
-    const usuarioSessao = String(sessao.usuario || '').trim().toLowerCase();
+    const usuarioItem = norm(item.usuario);
+    const usuarioSessao = norm(sessao.usuario);
     if (
       usuarioItem &&
       usuarioSessao &&
@@ -71,12 +83,19 @@
     return false;
   }
 
+  function deduplicarAlerta(mapa, chave, agora, janelaMs = 2500) {
+    const anterior = mapa[chave];
+    if (anterior && agora - anterior < janelaMs) return false;
+    mapa[chave] = agora;
+    return true;
+  }
+
   function normalizarFila(lista) {
-    if (!Array.isArray(lista)) return [];
     const porBarb = new Map();
+    if (!Array.isArray(lista)) return porBarb;
 
     lista.forEach((item) => {
-      const barbId = String(item?.barbeiroId || 'barb-1').trim() || 'barb-1';
+      const barbId = obterBarbItem(item);
       if (!porBarb.has(barbId)) porBarb.set(barbId, []);
       porBarb.get(barbId).push(item);
     });
@@ -87,7 +106,7 @@
   const setItemOriginal = Storage.prototype.setItem;
   let aplicandoDaNuvem = false;
 
-  // 1. Quando algo é alterado neste dispositivo, envia para a nuvem
+  // 1. Envia alterações locais para o Firestore
   Storage.prototype.setItem = function (chave, valor) {
     setItemOriginal.call(this, chave, valor);
 
@@ -106,7 +125,7 @@
     }
   };
 
-  // 2. Ouve a nuvem em tempo real. A nuvem SEMPRE manda no app.
+  // 2. Ouve o Firestore em tempo real
   CHAVES_SYNC.forEach((chave) => {
     db.collection(COLECAO)
       .doc(chave)
@@ -147,42 +166,47 @@
               );
 
               if (Array.isArray(antes) && Array.isArray(depois) && sessao) {
-                const idsDepois = new Set(depois.map(obterIdItem).filter(Boolean));
-                const idsAntes = new Set(antes.map(obterIdItem).filter(Boolean));
-
-                // 1) Se EU saí da fila (fui chamado para a cadeira)
-                const chamado = antes.find((item) => {
-                  const id = obterIdItem(item);
-                  return id ? !idsDepois.has(id) : false;
-                });
-
-                const euFuiChamado = Boolean(chamado && mesmaPessoa(chamado, sessao));
-                if (euFuiChamado) {
-                  window.NaReguaAlerta?.disparar?.({
-                    titulo: 'Sua vez chegou!',
-                    mensagem: `${chamado.nome || 'Cliente'}, pode ir para a cadeira!`,
-                    tipo: 'fila',
-                    tag: 'naregua-cadeira'
-                  });
-                }
-
-                // 2) Checa por barbearia quem assumiu a posição de próximo
+                const agora = Date.now();
                 const mapaAntes = normalizarFila(antes);
                 const mapaDepois = normalizarFila(depois);
+                const idsDepois = new Set(depois.map(obterIdItem).filter(Boolean));
 
-                // Limpa registro de "próximo" de quem saiu da fila
-                Object.keys(ultimoProximoPorBarb).forEach((barbId) => {
-                  const idSalvo = ultimoProximoPorBarb[barbId];
-                  if (idSalvo && !idsDepois.has(idSalvo)) {
-                    delete ultimoProximoPorBarb[barbId];
+                // 1) Quem saiu da fila por barbearia (chamado para a cadeira)
+                let euFuiChamado = false;
+                mapaAntes.forEach((filaAntes, barbId) => {
+                  const filaDepois = mapaDepois.get(barbId) || [];
+                  const idsBarbDepois = new Set(filaDepois.map(obterIdItem).filter(Boolean));
+                  const chamado = filaAntes.find((item) => {
+                    const id = obterIdItem(item);
+                    return id ? !idsBarbDepois.has(id) : false;
+                  });
+
+                  if (chamado && mesmaPessoa(chamado, sessao)) {
+                    const chaveChamado = `${barbId}:${obterIdItem(chamado)}`;
+                    if (deduplicarAlerta(estadoAlerta.ultimoChamado, chaveChamado, agora)) {
+                      euFuiChamado = true;
+                      delete estadoAlerta.ultimoProximo[barbId];
+                      window.NaReguaAlerta?.disparar?.({
+                        titulo: 'Sua vez chegou!',
+                        mensagem: `${chamado.nome || 'Cliente'}, pode ir para a cadeira!`,
+                        tipo: 'fila',
+                        tag: 'naregua-cadeira'
+                      });
+                    }
                   }
                 });
 
+                // Limpa "próximo" salvo se o cliente já não está na fila global
+                Object.keys(estadoAlerta.ultimoProximo).forEach((barbId) => {
+                  const salvo = estadoAlerta.ultimoProximo[barbId];
+                  if (salvo?.id && !idsDepois.has(salvo.id)) {
+                    delete estadoAlerta.ultimoProximo[barbId];
+                  }
+                });
+
+                // 2) Quem assumiu o posto de próximo por barbearia
                 mapaDepois.forEach((filaDepois, barbId) => {
                   const filaAntes = mapaAntes.get(barbId) || [];
-
-                  // Em cliente.js: [0] = na cadeira, [1] = próximo da fila.
-                  // Se a fila tiver só 1 pessoa após chamar alguém, [0] também vira alvo.
                   const proximoPosicao =
                     filaDepois.length >= 2 ? filaDepois[1] : filaDepois[0];
                   if (!proximoPosicao) return;
@@ -190,21 +214,28 @@
                   const idProximo = obterIdItem(proximoPosicao);
                   if (!idProximo) return;
 
-                  const eraAntesNaFila = idsAntes.has(idProximo);
-                  const jaNotificado = ultimoProximoPorBarb[barbId] === idProximo;
+                  const anteriorBarb = estadoAlerta.ultimoProximo[barbId];
+                  const mudouDeCliente = !anteriorBarb || anteriorBarb.id !== idProximo;
+                  const houveMovimento =
+                    filaAntes.length !== filaDepois.length ||
+                    obterIdItem(filaAntes[0]) !== obterIdItem(filaDepois[0]) ||
+                    obterIdItem(filaAntes[1]) !== obterIdItem(filaDepois[1]);
 
-                  if (!jaNotificado && (eraAntesNaFila || filaAntes.length > 0)) {
-                    ultimoProximoPorBarb[barbId] = idProximo;
+                  if (mudouDeCliente && houveMovimento) {
+                    estadoAlerta.ultimoProximo[barbId] = { id: idProximo, ts: agora };
 
                     if (mesmaPessoa(proximoPosicao, sessao)) {
-                      setTimeout(() => {
-                        window.NaReguaAlerta?.disparar?.({
-                          titulo: 'Você é o próximo da fila!',
-                          mensagem: `${proximoPosicao.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
-                          tipo: 'fila',
-                          tag: 'naregua-proximo'
-                        });
-                      }, euFuiChamado ? 1800 : 0);
+                      const chaveProx = `${barbId}:${idProximo}`;
+                      if (deduplicarAlerta(estadoAlerta.disparoProx, chaveProx, agora)) {
+                        setTimeout(() => {
+                          window.NaReguaAlerta?.disparar?.({
+                            titulo: 'Você é o próximo da fila!',
+                            mensagem: `${proximoPosicao.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
+                            tipo: 'fila',
+                            tag: 'naregua-proximo'
+                          });
+                        }, euFuiChamado ? 1800 : 0);
+                      }
                     }
                   }
                 });
