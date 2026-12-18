@@ -35,25 +35,53 @@
     'naregua_bonus_cortes_v2'
   ];
 
-  function ehMeuItem(item, sessao) {
+  const ultimoProximoPorBarb =
+    window.__naReguaUltimoProximo || (window.__naReguaUltimoProximo = {});
+
+  function obterIdItem(item) {
+    return String(item?.clienteId || item?.id || '').trim();
+  }
+
+  function mesmaPessoa(item, sessao) {
     if (!item || !sessao) return false;
     if (sessao.perfil === 'barbeiro' || sessao.perfil === 'admin') return false;
 
-    const idItem = String(item.clienteId || item.id || '').trim();
+    const idItem = obterIdItem(item);
     const idSessao = String(sessao.id || '').trim();
     if (idItem && idSessao && idItem === idSessao) return true;
 
+    if (item.visitante && sessao.nome) {
+      return (
+        String(item.nome || '').trim().toLowerCase() ===
+        String(sessao.nome || '').trim().toLowerCase()
+      );
+    }
+
     const usuarioItem = String(item.usuario || '').trim().toLowerCase();
     const usuarioSessao = String(sessao.usuario || '').trim().toLowerCase();
-    if (usuarioItem && usuarioSessao && usuarioItem !== 'visitante' && usuarioItem === usuarioSessao) {
+    if (
+      usuarioItem &&
+      usuarioSessao &&
+      usuarioItem !== 'visitante' &&
+      usuarioItem === usuarioSessao
+    ) {
       return true;
     }
 
-    const nomeItem = String(item.nome || '').trim().toLowerCase();
-    const nomeSessao = String(sessao.nome || '').trim().toLowerCase();
-    if (nomeItem && nomeSessao && nomeItem === nomeSessao) return true;
-
     return false;
+  }
+
+  function normalizarFila(lista) {
+    if (!Array.isArray(lista)) return [];
+    const porBarb = new Map();
+
+    lista.forEach((item) => {
+      const barbId = String(item?.barbeiroId || 'barb-1').trim() || 'barb-1';
+      if (!porBarb.has(barbId)) porBarb.set(barbId, []);
+      porBarb.get(barbId).push(item);
+    });
+
+    return porBarb;
   }
 
   const setItemOriginal = Storage.prototype.setItem;
@@ -93,7 +121,9 @@
                   valor: String(localExistente),
                   atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
                 })
-                .catch((err) => console.error('Erro ao inicializar chave na nuvem:', chave, err));
+                .catch((err) =>
+                  console.error('Erro ao inicializar chave na nuvem:', chave, err)
+                );
             }
             return;
           }
@@ -108,19 +138,26 @@
           setItemOriginal.call(localStorage, chave, dados.valor);
           aplicandoDaNuvem = false;
 
-          // Dispara alerta apenas para o dono da sessão neste aparelho
           if (chave === 'naregua_fila_v2' && atualLocal) {
             try {
               const antes = JSON.parse(atualLocal);
               const depois = JSON.parse(dados.valor);
-              const sessao = JSON.parse(localStorage.getItem('naregua_sessao_ativa_v2') || 'null');
+              const sessao = JSON.parse(
+                localStorage.getItem('naregua_sessao_ativa_v2') || 'null'
+              );
 
               if (Array.isArray(antes) && Array.isArray(depois) && sessao) {
-                const idsDepois = new Set(depois.map((item) => item.clienteId || item.id));
+                const idsDepois = new Set(depois.map(obterIdItem).filter(Boolean));
+                const idsAntes = new Set(antes.map(obterIdItem).filter(Boolean));
 
                 // 1) Se EU saí da fila (fui chamado para a cadeira)
-                const chamado = antes.find((item) => !idsDepois.has(item.clienteId || item.id));
-                if (chamado && ehMeuItem(chamado, sessao)) {
+                const chamado = antes.find((item) => {
+                  const id = obterIdItem(item);
+                  return id ? !idsDepois.has(id) : false;
+                });
+
+                const euFuiChamado = Boolean(chamado && mesmaPessoa(chamado, sessao));
+                if (euFuiChamado) {
                   window.NaReguaAlerta?.disparar?.({
                     titulo: 'Sua vez chegou!',
                     mensagem: `${chamado.nome || 'Cliente'}, pode ir para a cadeira!`,
@@ -129,33 +166,46 @@
                   });
                 }
 
-                // 2) Checa por BARBEARIA quem virou o 1.º da fila (próximo)
-                const barbearias = new Set(
-                  depois.map((item) => String(item.barbeiroId || '').trim()).filter(Boolean)
-                );
+                // 2) Checa por barbearia quem assumiu a posição de próximo
+                const mapaAntes = normalizarFila(antes);
+                const mapaDepois = normalizarFila(depois);
 
-                barbearias.forEach((barbId) => {
-                  const antesBarb = antes.filter((item) => String(item.barbeiroId || '').trim() === barbId);
-                  const depoisBarb = depois.filter((item) => String(item.barbeiroId || '').trim() === barbId);
+                // Limpa registro de "próximo" de quem saiu da fila
+                Object.keys(ultimoProximoPorBarb).forEach((barbId) => {
+                  const idSalvo = ultimoProximoPorBarb[barbId];
+                  if (idSalvo && !idsDepois.has(idSalvo)) {
+                    delete ultimoProximoPorBarb[barbId];
+                  }
+                });
 
-                  const novoPrimeiro = depoisBarb[0];
-                  const antigoPrimeiro = antesBarb[0];
+                mapaDepois.forEach((filaDepois, barbId) => {
+                  const filaAntes = mapaAntes.get(barbId) || [];
 
-                  if (!novoPrimeiro || !ehMeuItem(novoPrimeiro, sessao)) return;
+                  // Em cliente.js: [0] = na cadeira, [1] = próximo da fila.
+                  // Se a fila tiver só 1 pessoa após chamar alguém, [0] também vira alvo.
+                  const proximoPosicao =
+                    filaDepois.length >= 2 ? filaDepois[1] : filaDepois[0];
+                  if (!proximoPosicao) return;
 
-                  const idNovo = String(novoPrimeiro.clienteId || novoPrimeiro.id || '');
-                  const idAntigo = String(antigoPrimeiro?.clienteId || antigoPrimeiro?.id || '');
+                  const idProximo = obterIdItem(proximoPosicao);
+                  if (!idProximo) return;
 
-                  // Dispara se eu passei a ser o 1.º da fila dessa barbearia (e antes não era)
-                  if (idNovo && idNovo !== idAntigo) {
-                    setTimeout(() => {
-                      window.NaReguaAlerta?.disparar?.({
-                        titulo: 'Você é o próximo da fila!',
-                        mensagem: `${novoPrimeiro.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
-                        tipo: 'fila',
-                        tag: 'naregua-proximo'
-                      });
-                    }, chamado && ehMeuItem(chamado, sessao) ? 1800 : 0);
+                  const eraAntesNaFila = idsAntes.has(idProximo);
+                  const jaNotificado = ultimoProximoPorBarb[barbId] === idProximo;
+
+                  if (!jaNotificado && (eraAntesNaFila || filaAntes.length > 0)) {
+                    ultimoProximoPorBarb[barbId] = idProximo;
+
+                    if (mesmaPessoa(proximoPosicao, sessao)) {
+                      setTimeout(() => {
+                        window.NaReguaAlerta?.disparar?.({
+                          titulo: 'Você é o próximo da fila!',
+                          mensagem: `${proximoPosicao.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
+                          tipo: 'fila',
+                          tag: 'naregua-proximo'
+                        });
+                      }, euFuiChamado ? 1800 : 0);
+                    }
                   }
                 });
               }

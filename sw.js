@@ -1,4 +1,4 @@
-const CACHE_NAME = 'naregua-v3';
+const CACHE_NAME = 'naregua-v4';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -16,7 +16,13 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('push', (event) => {
-  const data = event.data ? event.data.json() : {};
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_) {
+    data = { mensagem: event.data ? event.data.text() : '' };
+  }
+
   const titulo = data.titulo || 'Na Régua';
   const opcoes = {
     body: data.mensagem || 'Nova atualização na barbearia!',
@@ -28,17 +34,27 @@ self.addEventListener('push', (event) => {
     renotify: true,
     data: { url: data.url || './' }
   };
+
   event.waitUntil(self.registration.showNotification(titulo, opcoes));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const destino = event.notification.data?.url || './';
+
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((clients) => {
-        if (clients.length) return clients[0].focus();
-        return self.clients.openWindow(event.notification.data?.url || './');
+        for (const client of clients) {
+          if ('focus' in client) {
+            client.navigate(destino).catch(() => {});
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(destino);
+        }
       })
   );
 });
