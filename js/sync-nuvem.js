@@ -88,6 +88,38 @@
           setItemOriginal.call(localStorage, chave, dados.valor);
           aplicandoDaNuvem = false;
 
+          // Dispara alerta quando a fila atualiza e alguém é chamado/vai para a cadeira
+          if (chave === 'naregua_fila_v2' && atualLocal) {
+            try {
+              const antes = JSON.parse(atualLocal);
+              const depois = JSON.parse(dados.valor);
+              const listaAntes = Array.isArray(antes) ? antes : Object.values(antes || {}).flat();
+              const listaDepois = Array.isArray(depois) ? depois : Object.values(depois || {}).flat();
+
+              const mapaAntes = new Map(listaAntes.map((item) => [item.id || item.nome, item]));
+              listaDepois.forEach((item) => {
+                const anterior = mapaAntes.get(item.id || item.nome);
+                if (!anterior) return;
+                const statusAntes = String(anterior.status || '').toLowerCase();
+                const statusDepois = String(item.status || '').toLowerCase();
+
+                if (
+                  statusAntes !== statusDepois &&
+                  (statusDepois.includes('cadeira') ||
+                    statusDepois.includes('atend') ||
+                    statusDepois.includes('chamad'))
+                ) {
+                  window.NaReguaAlerta?.disparar?.({
+                    titulo: 'Sua vez chegou!',
+                    mensagem: `${item.nome || 'Cliente'}, pode ir para a cadeira!`,
+                    tipo: 'fila',
+                    tag: 'naregua-cadeira'
+                  });
+                }
+              });
+            } catch (_) {}
+          }
+
           document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
           if (chave === 'naregua_fila_v2') {
             document.dispatchEvent(new CustomEvent('naregua:fila-alterada'));
