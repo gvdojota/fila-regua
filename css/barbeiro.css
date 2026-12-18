@@ -1,0 +1,65 @@
+.barbeiro-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.barbeiro-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.barbeiro-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--bg-elevado);
+  color: var(--destaque);
+  border: 1px solid var(--borda-suave);
+}
+
+.barbeiro-cadeira {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-elevado);
+  border: 1px solid var(--borda-suave);
+}
+
+.barbeiro-cadeira-nome {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--texto-principal);
+}
+
+.barbeiro-cadeira-meta {
+  margin-top: 4px;
+  font-size: 0.86rem;
+  color: var(--texto-secundario);
+}
+
+.barbeiro-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.barbeiro-lista {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--texto-secundario);
+  font-size: 0.9rem;
+}
+
+.barbeiro-lista strong {
+  color: var(--texto-principal);
+}

@@ -1,0 +1,131 @@
+html,
+body {
+  background-color: var(--bg-fundo, #090d16);
+  color: var(--texto-principal, #f8fafc);
+  min-height: 100dvh;
+}
+
+.cliente-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.cliente-topo-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cliente-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--bg-elevado);
+  color: var(--destaque);
+  border: 1px solid var(--borda-suave);
+}
+
+.cliente-atalhos-barb {
+  margin-top: 14px;
+  color: var(--texto-secundario);
+  font-size: 0.84rem;
+}
+
+.cliente-pix-box {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-elevado);
+  border: 1px solid var(--destaque-borda);
+}
+
+.cliente-pix-qr {
+  width: 128px;
+  height: 128px;
+  border-radius: 12px;
+  background: #fff;
+  padding: 6px;
+  flex: 0 0 auto;
+}
+
+.cliente-pix-info {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.cliente-pix-chave {
+  font-size: 0.85rem;
+  color: var(--texto-secundario);
+  word-break: break-all;
+}
+
+.pix-topo-padrao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.pix-acoes-topo {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pix-grid-padrao {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.pix-qr-painel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-elevado);
+  border: 1px solid var(--destaque-borda);
+  text-align: center;
+}
+
+.pix-qr-painel .canvas-qr-pix-barbeiro {
+  width: 196px;
+  height: 196px;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 6px;
+}
+
+.pix-linha-dupla {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pix-copia-cola {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--borda-suave);
+  background: var(--bg-fundo);
+  color: var(--texto-principal);
+  font-size: 0.78rem;
+  resize: none;
+}

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Na Régua</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Poppins:wght@500;600;700;800;900&family=Roboto:wght@500;700;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/cabecalho.css" />
+  <link rel="stylesheet" href="./css/corpo.css" />
+  <link rel="stylesheet" href="./css/rodape.css" />
+  <link rel="stylesheet" href="./css/cliente.css" />
+  <link rel="stylesheet" href="./css/barbeiro.css" />
+  <link rel="stylesheet" href="./css/admin.css" />
+  <link rel="stylesheet" href="./css/natal.css" />
+  <link rel="stylesheet" href="./css/rodape-ajuste.css" />
+</head>
+<body data-tema="dark" data-perfil="cliente">
+  <header id="topoApp" class="topo-app">
+    <div id="slot-cabecalho"></div>
+  </header>
+
+  <main id="corpoApp" class="corpo-app">
+    <section id="aba-cliente" class="secao-perfil"></section>
+    <section id="aba-barbeiro" class="secao-perfil oculto"></section>
+    <section id="aba-admin" class="secao-perfil oculto"></section>
+    <div id="slot-corpo"></div>
+  </main>
+
+  <footer id="rodapeApp" class="rodape-app">
+    <div id="slot-footer"></div>  
+  </footer>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/perfis.js"></script>
+  <script src="./js/notificacoes.js"></script>
+  <script src="./js/cabecalho.js"></script>
+  <script src="./js/corpo.js"></script>
+  <script src="./js/rodape.js"></script>
+  <script src="./js/pix-barbearia.js"></script>
+  <script src="./js/escolhaid.js"></script>
+  <script src="./js/cliente.js"></script>
+  <script src="./js/barbeiro.js"></script>
+  <script src="./js/admin.js"></script>
+  <script src="./js/admin-contas.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
