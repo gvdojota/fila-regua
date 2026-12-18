@@ -17,23 +17,47 @@
     } catch (_) {}
   }
 
+  function normalizar(v) {
+    return String(v || '').trim().toLowerCase().replace(/^@+/, '');
+  }
+
   function obterBarbeiros() {
     const contas = window.NaReguaCorpo?.lerContas?.() || [];
-    const lista = contas
+    const mapa = new Map();
+
+    contas
       .filter((c) => c && c.perfil === 'barbeiro')
-      .map((c) => ({
-        id: String(c.barbeiroId || c.id || '').toLowerCase(),
-        nome: c.nome || c.usuario || 'Barbeiro'
-      }))
-      .filter((b) => b.id);
-    return lista.length ? lista : [{ id: 'barb-1', nome: 'Barbeiro 01' }];
+      .forEach((c) => {
+        const id = normalizar(c.barbeiroId || c.id);
+        if (!id || mapa.has(id)) return;
+        mapa.set(id, {
+          id,
+          nome: String(c.nome || c.usuario || id).trim()
+        });
+      });
+
+    return Array.from(mapa.values());
   }
 
   function exigirEscolhaParaSessao(sessao) {
     if (!sessao || sessao.perfil !== 'cliente') return false;
+    const barbeiros = obterBarbeiros();
+    if (!barbeiros.length) return false;
+
     const forcar = localStorage.getItem(CHAVE_EXIGIR_ID) === 'true';
-    const idSalvo = String(lerJson(CHAVE_BARBEARIA_ID, '') || '').trim().toLowerCase();
-    return forcar || !idSalvo;
+    // Se o usuário clicou em "Trocar ID", SEMPRE abre a tela de troca
+    if (forcar) return true;
+
+    // Se não clicou em trocar e só existe 1 barbearia, seleciona direto
+    if (barbeiros.length === 1) {
+      salvarJson(CHAVE_BARBEARIA_ID, barbeiros[0].id);
+      localStorage.setItem(CHAVE_EXIGIR_ID, 'false');
+      return false;
+    }
+
+    const idSalvo = normalizar(lerJson(CHAVE_BARBEARIA_ID, ''));
+    if (!idSalvo) return true;
+    return !barbeiros.some((b) => b.id === idSalvo);
   }
 
   function marcarExigirEscolha(exigir = true) {
@@ -45,10 +69,12 @@
     }
   }
 
-  function confirmarBarbeariaId(id) {
-    const limpo = String(id || '').trim().toLowerCase();
+  function confirmarBarbeariaId(idOuNome) {
+    const limpo = normalizar(idOuNome);
     const barbeiros = obterBarbeiros();
-    const existe = barbeiros.find((b) => b.id === limpo);
+    const existe = barbeiros.find(
+      (b) => b.id === limpo || normalizar(b.nome) === limpo
+    );
     if (!existe) return null;
 
     salvarJson(CHAVE_BARBEARIA_ID, existe.id);
@@ -127,7 +153,7 @@
         </div>
         <h2 class="escolha-id-titulo">🎄 Pesquisar ID da Barbearia</h2>
         <p style="position:relative;z-index:1;">
-          Digite ou escolha o <strong>ID da barbearia</strong> para liberar o check-in e o PIX.
+          Digite ou escolha o <strong>ID (ou nome) da barbearia</strong> para liberar o check-in e o PIX.
         </p>
 
         <form id="formEscolhaIdNatal" class="auth-form" style="position:relative;z-index:1;margin-top:14px;">
@@ -137,7 +163,7 @@
               type="search"
               id="inputEscolhaIdNatal"
               list="datalistEscolhaIds"
-              placeholder="ex: barb-1"
+              placeholder="ex: para"
               autocomplete="off"
               required
             />
@@ -162,10 +188,10 @@
 
     function atualizarChips() {
       if (!chips) return;
-      const termo = String(input?.value || '').trim().toLowerCase();
+      const termo = normalizar(input?.value);
       const filtrados = termo
         ? barbeiros.filter(
-            (b) => b.id.toLowerCase().includes(termo) || b.nome.toLowerCase().includes(termo)
+            (b) => b.id.includes(termo) || normalizar(b.nome).includes(termo)
           )
         : barbeiros;
       const lista = filtrados.length ? filtrados : barbeiros;
@@ -176,7 +202,7 @@
         .join('');
       chips.querySelectorAll('[data-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          if (input) input.value = btn.dataset.id || 'barb-1';
+          if (input) input.value = btn.dataset.id || '';
           if (erro) erro.textContent = '';
         });
       });
@@ -190,7 +216,7 @@
       const confirmado = confirmarBarbeariaId(input?.value);
       if (!confirmado) {
         if (erro) {
-          erro.textContent = `ID não encontrado. Use: ${barbeiros.map((b) => b.id).join(', ')}.`;
+          erro.textContent = `ID não encontrado. Use: ${barbeiros.map((b) => `${b.nome} (${b.id})`).join(', ')}.`;
         }
         return;
       }

@@ -57,13 +57,27 @@
     }
   };
 
-  // 2. Ouve a nuvem em tempo real e atualiza o ecrã automaticamente
+  // 2. Ouve a nuvem em tempo real. A nuvem SEMPRE manda no app.
   CHAVES_SYNC.forEach((chave) => {
     db.collection(COLECAO)
       .doc(chave)
       .onSnapshot(
         (doc) => {
-          if (!doc.exists) return;
+          if (!doc.exists) {
+            // Se a nuvem ainda não tem essa chave, mas o aparelho tem, sobe automaticamente
+            const localExistente = localStorage.getItem(chave);
+            if (localExistente) {
+              db.collection(COLECAO)
+                .doc(chave)
+                .set({
+                  valor: String(localExistente),
+                  atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+                })
+                .catch((err) => console.error('Erro ao inicializar chave na nuvem:', chave, err));
+            }
+            return;
+          }
+
           const dados = doc.data();
           if (!dados || typeof dados.valor !== 'string') return;
 

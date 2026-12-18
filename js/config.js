@@ -27,15 +27,6 @@
         barbeiroId: null
       },
       {
-        id: 'barb-1',
-        nome: 'Para',
-        usuario: 'para',
-        aliases: ['barbeiro', 'barb1'],
-        senha: 'barbeariadopara',
-        perfil: 'barbeiro',
-        barbeiroId: 'barb-1'
-      },
-      {
         id: 'adm-1',
         nome: 'Admin Master',
         usuario: 'gvdojota',
