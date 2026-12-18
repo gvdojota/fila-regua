@@ -106,24 +106,26 @@
                     tipo: 'fila',
                     tag: 'naregua-cadeira'
                   });
-                } else if (depois.length > 0 && antes.length > 0) {
-                  // 2) Se o primeiro da fila mudou (virou o próximo)
-                  const novoPrimeiro = depois[0];
-                  const antigoPrimeiro = antes[0];
-                  if (
-                    novoPrimeiro &&
-                    antigoPrimeiro &&
-                    (novoPrimeiro.clienteId || novoPrimeiro.id) !==
-                      (antigoPrimeiro.clienteId || antigoPrimeiro.id) &&
-                    idsAntes.has(novoPrimeiro.clienteId || novoPrimeiro.id)
-                  ) {
+                }
+
+                // 2) Se alguém agora é o 1.º da fila (virou o próximo)
+                const novoPrimeiro = depois[0];
+                const antigoPrimeiro = antes[0];
+                if (
+                  novoPrimeiro &&
+                  antigoPrimeiro &&
+                  (novoPrimeiro.clienteId || novoPrimeiro.id) !==
+                    (antigoPrimeiro.clienteId || antigoPrimeiro.id) &&
+                  idsAntes.has(novoPrimeiro.clienteId || novoPrimeiro.id)
+                ) {
+                  setTimeout(() => {
                     window.NaReguaAlerta?.disparar?.({
-                      titulo: 'Você é o próximo!',
+                      titulo: 'Você é o próximo da fila!',
                       mensagem: `${novoPrimeiro.nome || 'Cliente'}, prepara-te que já vai ser a tua vez.`,
                       tipo: 'fila',
                       tag: 'naregua-proximo'
                     });
-                  }
+                  }, chamado ? 1800 : 0);
                 }
               }
             } catch (_) {}
