@@ -1,6 +1,7 @@
 (function () {
   const CHAVE_FILA = window.NaReguaConfig?.chaves?.fila || 'naregua_fila_v2';
   const EVENTO_FILA = window.NaReguaConfig?.eventoFila || 'naregua:fila-alterada';
+  let timerVerificacao = null;
 
   function lerFila() {
     try {
@@ -24,6 +25,15 @@
     } catch (_) {
       return null;
     }
+  }
+
+  function ehItemAtivo(item) {
+    if (!item) return false;
+    const status = normalizar(item.status);
+    if (['saiu', 'cancelado', 'atendido', 'finalizado', 'removido'].includes(status)) {
+      return false;
+    }
+    return true;
   }
 
   function ehMeuRegistro(item, sessao) {
@@ -69,6 +79,10 @@
   }
 
   function verificarMinhaPosicao() {
+    // Se a pessoa acabou de clicar em "Sair da fila", ignora por 5 segundos
+    const bloqueioSaida = Number(sessionStorage.getItem('naregua_saiu_fila_em') || 0);
+    if (Date.now() - bloqueioSaida < 5000) return;
+
     const sessao = obterSessaoAtiva();
     if (!sessao) return;
 
@@ -76,7 +90,7 @@
     if (sessao.visitante === true || sessao.perfil === 'visitante') return;
     if (sessao.perfil !== 'cliente') return;
 
-    const fila = lerFila();
+    const fila = lerFila().filter(ehItemAtivo);
     if (!fila.length) return;
 
     const meuItem = fila.find((item) => ehMeuRegistro(item, sessao));
@@ -116,20 +130,25 @@
     }
   }
 
-  document.addEventListener(EVENTO_FILA, verificarMinhaPosicao);
-  document.addEventListener('naregua:estado-alterado', verificarMinhaPosicao);
-  document.addEventListener('naregua:sessao-alterada', verificarMinhaPosicao);
+  function agendarVerificacao() {
+    clearTimeout(timerVerificacao);
+    timerVerificacao = setTimeout(verificarMinhaPosicao, 400);
+  }
+
+  document.addEventListener(EVENTO_FILA, agendarVerificacao);
+  document.addEventListener('naregua:estado-alterado', agendarVerificacao);
+  document.addEventListener('naregua:sessao-alterada', agendarVerificacao);
   window.addEventListener('storage', (ev) => {
-    if (ev.key === CHAVE_FILA) verificarMinhaPosicao();
+    if (ev.key === CHAVE_FILA) agendarVerificacao();
   });
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', verificarMinhaPosicao);
+    document.addEventListener('DOMContentLoaded', agendarVerificacao);
   } else {
-    verificarMinhaPosicao();
+    agendarVerificacao();
   }
 
   window.NaReguaAlertasFila = {
-    verificar: verificarMinhaPosicao
+    verificar: agendarVerificacao
   };
 })();

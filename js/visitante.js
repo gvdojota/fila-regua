@@ -79,6 +79,9 @@
   }
 
   function removerDaFilaPorSessao(sessao) {
+    // Trava para evitar alerta falso de "É a sua vez" logo após sair da fila
+    sessionStorage.setItem('naregua_saiu_fila_em', String(Date.now()));
+
     const filaAtual = lerFila();
     const filtrada = filaAtual.filter((item) => {
       if (sessao?.id && item.clienteId === sessao.id) return false;
@@ -264,6 +267,9 @@
         if (erroEl) erroEl.textContent = 'Esta barbearia está fechada no momento.';
         return;
       }
+
+      // Limpa trava de saída caso o utilizador volte a entrar na fila
+      sessionStorage.removeItem('naregua_saiu_fila_em');
 
       const clienteId = sessao?.id || `visitante-${Date.now()}`;
       const servicos = obterServicosPorBarbeiro(barbObj.id);
