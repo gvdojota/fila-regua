@@ -82,7 +82,7 @@
     if (cfg.somAlerta !== false) {
       await tocarSomAlerta(tipo);
     }
-    if (cfg.vibrarProximo !== false && navigator.vibrate) {
+    if (usuarioInteragiu && cfg.vibrarProximo !== false && navigator.vibrate) {
       try {
         navigator.vibrate([220, 100, 220]);
       } catch (_) {}
