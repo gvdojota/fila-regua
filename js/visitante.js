@@ -79,9 +79,7 @@
   }
 
   function removerDaFilaPorSessao(sessao) {
-    const agora = String(Date.now());
-    sessionStorage.setItem('naregua_saiu_fila_em', agora);
-    localStorage.setItem('naregua_saiu_fila_em', agora);
+    window.NaReguaNotificacoesFila?.limparEstado?.();
 
     const filaAtual = lerFila();
     const filtrada = filaAtual.filter((item) => {
@@ -269,8 +267,7 @@
         return;
       }
 
-      sessionStorage.removeItem('naregua_saiu_fila_em');
-      localStorage.removeItem('naregua_saiu_fila_em');
+      window.NaReguaNotificacoesFila?.limparEstado?.();
 
       const clienteId = sessao?.id || `visitante-${Date.now()}`;
       const servicos = obterServicosPorBarbeiro(barbObj.id);

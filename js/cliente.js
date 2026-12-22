@@ -12,7 +12,7 @@
     { id: 'corte-tinta-preta', nome: 'Corte + Tinta(Preta)', preco: 55, minutos: 45 }
   ];
 
-  let catalogoAtivo = 'checkin'; // 'checkin' | 'fila'
+  let catalogoAtivo = 'checkin';
 
   function lerJson(chave, fallback) {
     try {
@@ -63,9 +63,7 @@
     const salvo = lerJson(CHAVE_PIX_LOJA, null);
     const porBarb = salvo?.porBarbeiro && barbeiroId ? salvo.porBarbeiro[barbeiroId] : null;
 
-    const chave = String(
-      pixModulo?.chave || porBarb?.chave || salvo?.chave || ''
-    ).trim();
+    const chave = String(pixModulo?.chave || porBarb?.chave || salvo?.chave || '').trim();
     const beneficiario = String(
       pixModulo?.recebedor || porBarb?.beneficiario || salvo?.beneficiario || 'Barbearia Na Régua'
     ).trim();
@@ -138,9 +136,7 @@
   }
 
   function removerDaFilaPorSessao(sessao) {
-    const agora = String(Date.now());
-    sessionStorage.setItem('naregua_saiu_fila_em', agora);
-    localStorage.setItem('naregua_saiu_fila_em', agora);
+    window.NaReguaNotificacoesFila?.limparEstado?.();
 
     const filaAtual = lerFila();
     const filtrada = filaAtual.filter((item) => {
@@ -296,8 +292,7 @@
       </article>
     `;
 
-    const urlLoja =
-      window.NaReguaPix?.construirUrlBarbearia?.(barbeiroObj.id) || window.location.href;
+    const urlLoja = window.NaReguaPix?.construirUrlBarbearia?.(barbeiroObj.id) || window.location.href;
     const payloadQr =
       pix.payload ||
       (pix.chave
@@ -386,8 +381,7 @@
       const servId = document.getElementById('selectServicoCliente')?.value || SERVICOS[0].id;
       const serv = SERVICOS.find((s) => s.id === servId) || SERVICOS[0];
 
-      sessionStorage.removeItem('naregua_saiu_fila_em');
-      localStorage.removeItem('naregua_saiu_fila_em');
+      window.NaReguaNotificacoesFila?.limparEstado?.();
 
       const atual = lerFila().filter((i) => i.clienteId !== sessao.id);
       atual.push({
