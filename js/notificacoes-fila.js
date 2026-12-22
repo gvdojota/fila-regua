@@ -72,15 +72,30 @@
     return !['saiu', 'cancelado', 'atendido', 'finalizado', 'removido'].includes(st);
   }
 
+  function chaveItem(item) {
+    if (!item) return '';
+    if (item.ticketId) return String(item.ticketId);
+    const barb = normalizar(item.barbeiroId || 'barb-1');
+    const id = normalizar(item.clienteId || item.id || item.nome);
+    const entrou = Number(item.entrouEm || 0);
+    return `${barb}-${id}-${entrou}`;
+  }
+
   function pertenceSessao(item, sessao) {
     if (!item || !sessao) return false;
-    if (sessao.visitante || sessao.perfil === 'visitante') return false;
-    if (item.visitante) return false;
+    if (sessao.perfil && sessao.perfil !== 'cliente' && sessao.perfil !== 'visitante') {
+      return false;
+    }
 
     const sessaoIds = [sessao.id, sessao.clienteId].map(normalizar).filter(Boolean);
     const itemId = normalizar(item.clienteId || item.id);
     if (!sessaoIds.length || !itemId) return false;
-    return sessaoIds.includes(itemId);
+
+    if (sessao.visitante || sessao.perfil === 'visitante') {
+      return Boolean(item.visitante) && sessaoIds.includes(itemId);
+    }
+
+    return !item.visitante && sessaoIds.includes(itemId);
   }
 
   function disparar(tag, titulo, mensagem) {
@@ -96,13 +111,7 @@
 
   function verificar() {
     const sessao = obterSessao();
-    if (!sessao || sessao.visitante || sessao.perfil !== 'cliente') {
-      salvarUltimoEstado(null);
-      return;
-    }
-
-    const barbSelecionada = obterBarbeariaSelecionada();
-    if (!barbSelecionada) {
+    if (!sessao || (sessao.perfil && sessao.perfil !== 'cliente' && sessao.perfil !== 'visitante')) {
       salvarUltimoEstado(null);
       return;
     }
@@ -116,7 +125,8 @@
     }
 
     const barbeiroId = normalizar(meuItem.barbeiroId || 'barb-1');
-    if (barbeiroId !== barbSelecionada) {
+    const barbSelecionada = obterBarbeariaSelecionada();
+    if (barbSelecionada && barbeiroId !== barbSelecionada) {
       salvarUltimoEstado(null);
       return;
     }
@@ -124,33 +134,34 @@
     const filaBarbeiro = filaAtiva.filter(
       (item) => normalizar(item.barbeiroId || 'barb-1') === barbeiroId
     );
-    const pos = filaBarbeiro.findIndex((item) => item === meuItem);
+    const meuTicket = chaveItem(meuItem);
+    const pos = filaBarbeiro.findIndex(
+      (item) => item === meuItem || chaveItem(item) === meuTicket
+    );
+
     if (pos === -1 || pos > 1) {
       salvarUltimoEstado(null);
       return;
     }
 
-    const ticket =
-      meuItem.ticketId || `${barbeiroId}-${meuItem.clienteId || meuItem.nome}-${meuItem.entrouEm || 0}`;
     const anterior = lerUltimoEstado();
-
-    const mudouTicket = !anterior || anterior.ticket !== ticket;
-    const avancouPosicao = anterior && anterior.ticket === ticket && pos < anterior.pos;
+    const mudouTicket = !anterior || anterior.ticket !== meuTicket;
+    const avancouPosicao = anterior && anterior.ticket === meuTicket && pos < anterior.pos;
 
     if (!mudouTicket && !avancouPosicao) return;
 
-    salvarUltimoEstado({ ticket, pos, barbeiroId });
+    salvarUltimoEstado({ ticket: meuTicket, pos, barbeiroId });
 
     const loja = meuItem.barbeiroNome || barbeiroId;
     if (pos === 0) {
       disparar(
-        `fila-vez-${ticket}`,
+        `fila-vez-${meuTicket}`,
         '💈✂️ É a sua vez na cadeira!! 🔥',
         `Chegou sua vez na ${loja}! Bora dar aquele talento na régua 😎✨`
       );
     } else if (pos === 1) {
       disparar(
-        `fila-prox-${ticket}`,
+        `fila-prox-${meuTicket}`,
         '⏳🔥 Você é o próximo da fila!! 👀',
         `Cuidado para não perder a vez!! 🚨 Falta só 1 cliente na ${loja} ✂️💨`
       );
