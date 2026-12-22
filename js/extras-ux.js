@@ -1,11 +1,19 @@
 (function () {
   const CHAVE_PWA_FECHADO = 'naregua_pwa_banner_fechado_v1';
   const CHAVE_NOTIF_FECHADO = 'naregua_notif_card_fechado_v1';
+  const LINK_APK = './na-regua.apk'; // Troque pelo link direto do seu APK se hospedar fora
   const DEV_FEEDBACK = 'Desenvolvido por Gustavo Davi · Quer o app na barbearia? Feedback ou suporte';
   const DEV_WHATSAPP_EXIBICAO = '(21) 97637-7888';
   const DEV_WHATSAPP_LINK =
     'https://wa.me/5521976377888?text=' +
     encodeURIComponent('Olá Gustavo Davi! Queria falar sobre o app Na Régua (barbearia / feedback / suporte):');
+
+  const ua = navigator.userAgent || '';
+  const ehAndroid = /android/i.test(ua);
+  const ehIOS = /iphone|ipad|ipod/i.test(ua);
+  const emStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
 
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -22,11 +30,24 @@
   }
 
   function montarBannerPwa() {
+    if (emStandalone) return;
     if (localStorage.getItem(CHAVE_PWA_FECHADO) === '1') return;
     if (document.getElementById('nrPwaBanner')) return;
 
     const topo = document.getElementById('topoApp');
     if (!topo) return;
+
+    const subtexto = ehAndroid
+      ? 'Baixe o APK direto no Android'
+      : ehIOS
+        ? 'No iPhone: adicione à Tela de Início'
+        : 'Acesso rápido e alertas da fila';
+
+    const textoBotao = ehAndroid
+      ? 'Baixar APK'
+      : ehIOS
+        ? 'Como instalar'
+        : 'Instalar';
 
     const banner = document.createElement('div');
     banner.id = 'nrPwaBanner';
@@ -36,11 +57,11 @@
         <img src="./img/logo.jpeg" alt="Na Régua" onerror="this.style.display='none'" />
         <div>
           <strong>Instale o Na Régua</strong>
-          <span>Acesso rápido e alertas da fila</span>
+          <span>${subtexto}</span>
         </div>
       </div>
       <div class="nr-pwa-acoes">
-        <button type="button" id="nrBtnInstalarPwa" class="nr-pwa-btn">Instalar</button>
+        <button type="button" id="nrBtnInstalarPwa" class="nr-pwa-btn">${textoBotao}</button>
         <button type="button" id="nrBtnFecharPwa" class="nr-pwa-fechar" aria-label="Fechar">✕</button>
       </div>
     `;
@@ -53,13 +74,30 @@
     });
 
     banner.querySelector('#nrBtnInstalarPwa')?.addEventListener('click', async () => {
+      if (ehAndroid) {
+        const a = document.createElement('a');
+        a.href = LINK_APK;
+        a.download = 'na-regua.apk';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+
+      if (ehIOS) {
+        alert(
+          'No iPhone (Safari):\n1. Toque no botão Compartilhar (quadrado com seta para cima).\n2. Role e toque em "Adicionar à Tela de Início".\n3. Confirme em "Adicionar".'
+        );
+        return;
+      }
+
       if (deferredPrompt) {
         deferredPrompt.prompt();
         await deferredPrompt.userChoice.catch(() => {});
         deferredPrompt = null;
         banner.remove();
       } else {
-        alert('No telemóvel: toque nos 3 pontos do navegador (ou Partilhar no iPhone) e escolha "Adicionar ao ecrã principal".');
+        alert('No celular: toque nos 3 pontos do navegador (ou Compartilhar no iPhone) e escolha "Adicionar à Tela de Início".');
       }
     });
   }
