@@ -60,6 +60,7 @@
   let menuFamFonteAberto = false;
   let opcoesClienteAberto = true;
   let opcoesGeraisAberto = true;
+  const ultimasNotifFila = new Map();
 
   function obterAuthFirebase() {
     try {
@@ -355,6 +356,20 @@
   }
 
   function enviarNotificacao({ destinoPerfil = 'todos', destinoUsuario = null, barbeiroId = null, titulo, mensagem, tipo = 'padrao' }) {
+    const sessao = obterSessao();
+    if (tipo === 'fila') {
+      if (!sessao || sessao.visitante || sessao.perfil !== 'cliente') {
+        return;
+      }
+      const assinatura = `${destinoPerfil}|${normalizarUsuario(destinoUsuario)}|${titulo}|${mensagem}`;
+      const agora = Date.now();
+      const anterior = ultimasNotifFila.get(assinatura) || 0;
+      if (agora - anterior < 15000) {
+        return;
+      }
+      ultimasNotifFila.set(assinatura, agora);
+    }
+
     const item = {
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       destinoPerfil,
@@ -383,7 +398,6 @@
     });
     salvarJson(chaves.caixaEntrada, inbox.slice(0, 80));
 
-    const sessao = obterSessao();
     const cfgApp = obterConfigApp();
     const serveParaSessao =
       sessao &&
