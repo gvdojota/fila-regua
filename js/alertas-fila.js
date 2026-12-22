@@ -71,7 +71,10 @@
   function verificarMinhaPosicao() {
     const sessao = obterSessaoAtiva();
     if (!sessao) return;
-    if (sessao.perfil && sessao.perfil !== 'cliente' && !sessao.visitante) return;
+
+    // Bloqueia completamente notificações para visitante ou perfis que não sejam cliente
+    if (sessao.visitante === true || sessao.perfil === 'visitante') return;
+    if (sessao.perfil !== 'cliente') return;
 
     const fila = lerFila();
     if (!fila.length) return;
