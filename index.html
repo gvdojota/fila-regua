@@ -2,61 +2,68 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Na Régua</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="./img/logo.jpeg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Poppins:wght@500;600;700;800;900&family=Roboto:wght@500;700;900&display=swap"
-    rel="stylesheet"
-  />
-  <link rel="stylesheet" href="./css/base.css?v=3" />
-  <link rel="stylesheet" href="./css/cabecalho.css?v=3" />
-  <link rel="stylesheet" href="./css/corpo.css?v=3" />
-  <link rel="stylesheet" href="./css/rodape.css?v=3" />
-  <link rel="stylesheet" href="./css/cliente.css?v=3" />
-  <link rel="stylesheet" href="./css/barbeiro.css?v=3" />
-  <link rel="stylesheet" href="./css/admin.css?v=3" />
-  <link rel="stylesheet" href="./css/natal.css?v=3" />
-  <link rel="stylesheet" href="./css/rodape-ajuste.css?v=3" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#061410" />
+  <title>Na Régua · Fila inteligente</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./img/logo.jpeg" />
+  <link rel="apple-touch-icon" href="./img/logo.jpeg" />
+
+  <!-- CSS -->
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/cabecalho.css" />
+  <link rel="stylesheet" href="./css/corpo.css" />
+  <link rel="stylesheet" href="./css/rodape.css" />
+  <link rel="stylesheet" href="./css/cliente.css" />
+  <link rel="stylesheet" href="./css/barbeiro.css" />
+  <link rel="stylesheet" href="./css/admin.css" />
+  <link rel="stylesheet" href="./css/extras-ux.css?v=2" />
 </head>
-<body data-tema="dark" data-perfil="cliente">
-  <header id="topoApp" class="topo-app">
-    <div id="slot-cabecalho"></div>
-  </header>
+<body data-tema="verde">
+  <header id="topoApp" class="cabecalho-app"></header>
 
   <main id="corpoApp" class="corpo-app">
-    <section id="aba-cliente" class="secao-perfil"></section>
+    <section id="aba-cliente" class="secao-perfil oculto"></section>
     <section id="aba-barbeiro" class="secao-perfil oculto"></section>
     <section id="aba-admin" class="secao-perfil oculto"></section>
-    <div id="slot-corpo"></div>
+    <section id="aba-notificacoes" class="secao-perfil oculto"></section>
+    <section id="aba-inbox" class="secao-perfil oculto"></section>
+    <section id="aba-config" class="secao-perfil oculto"></section>
   </main>
 
-  <footer id="rodapeApp" class="rodape-app">
-    <div id="slot-footer"></div>
-  </footer>
+  <footer id="rodapeApp" class="rodape-app oculto"></footer>
 
-  <!-- Firebase SDK (compat) + Sincronização em tempo real -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="./js/notificacoes.js?v=4"></script>
-  <script src="./js/alertas-fila.js?v=5"></script>
-  <script src="./js/sync-nuvem.js?v=4"></script>
+  <!-- Firebase SDK (compat) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 
+  <!-- Scripts principais do app -->
+  <script src="./js/config.js"></script>
+  <script src="./js/perfis.js"></script>
+  <script src="./js/notificacoes.js"></script>
+  <script src="./js/fila-eventos.js"></script>
+  <script src="./js/sync-nuvem.js?v=3"></script>
+  <script src="./js/corpo.js"></script>
+  <script src="./js/cabecalho.js"></script>
+  <script src="./js/rodape.js"></script>
+  <script src="./js/escolhaid.js"></script>
 
-  <script src="./js/config.js?v=4"></script>
-  <script src="./js/perfis.js?v=4"></script>
-  
-  <script src="./js/cabecalho.js?v=4"></script>
-  <script src="./js/corpo.js?v=4"></script>
-  <script src="./js/rodape.js?v=4"></script>
-  <script src="./js/pix-barbearia.js?v=4"></script>
-  <script src="./js/escolhaid.js?v=4"></script>
-  <script src="./js/cliente.js?v=4"></script>
-  <script src="./js/barbeiro.js?v=4"></script>
-  <script src="./js/admin.js?v=4"></script>
-  <script src="./js/admin-contas.js?v=4"></script>
-  <script src="./js/app.js?v=4"></script>
+  <!-- PIX e Link da Barbearia (antes de visitante/cliente/barbeiro/admin) -->
+  <script src="./js/pix-barbearia.js?v=3"></script>
+
+  <script src="./js/visitante.js"></script>
+  <script src="./js/cliente.js"></script>
+  <script src="./js/financeiro-barbeiro.js"></script>
+  <script src="./js/barbeiro.js?v=3"></script>
+  <script src="./js/admin-indicacoes.js"></script>
+  <script src="./js/admin.js"></script>
+  <script src="./js/aprovacoes-barbearia.js?v=2"></script>
+  <script src="./js/extras-ux.js?v=3"></script>
+
+  <!-- Telas de autenticação separadas (sem conflito) -->
+  <script src="./js/tela-entrar.js?v=3"></script>
+  <script src="./js/tela-criar-conta.js?v=3"></script>
 </body>
 </html>

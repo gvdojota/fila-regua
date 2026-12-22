@@ -10,11 +10,13 @@
     configApp: 'naregua_config_app_v2',
     tema: 'naregua_tema_v2'
   };
+  const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
   const CHAVE_FONTE_TAM = 'naregua_fonte_v2';
   const CHAVE_FONTE_FAM = 'naregua_fonte_familia_v2';
   const contasIniciais = cfg.contasIniciais || [];
   const eventoSessao = cfg.eventoSessao || 'naregua:sessao-alterada';
   const eventoEstado = cfg.eventoEstado || 'naregua:estado-alterado';
+  const ADMIN_UID_FIREBASE = 'YldgJhWvSHQKdS9UY5RPGP5DE1l1';
 
   const DIAS_VALIDADE = 30;
   const MS_DIA = 24 * 60 * 60 * 1000;
@@ -32,7 +34,10 @@
     dark: { nome: 'Grafite', desc: 'Carvão e esmeralda', cores: ['#0f172a', '#10b981'] },
     vinho: { nome: 'Vinho & Dourado', desc: 'Bordô escuro e ouro', cores: ['#2a0a12', '#facc15'] },
     claro: { nome: 'Branco', desc: 'Fundo claro e azul', cores: ['#f8fafc', '#2563eb'] },
-    oled: { nome: 'Escuro OLED', desc: 'Preto absoluto e âmbar', cores: ['#000000', '#f59e0b'] }
+    oled: { nome: 'Escuro OLED', desc: 'Preto absoluto e âmbar', cores: ['#000000', '#f59e0b'] },
+    preto: { nome: 'Preto Carbono', desc: 'Preto total e prata', cores: ['#050505', '#e4e4e7'] },
+    azul: { nome: 'Azul Meia-Noite', desc: 'Azul profundo e ciano', cores: ['#040b16', '#38bdf8'] },
+    verde: { nome: 'Esmeralda Dark', desc: 'Verde escuro e menta', cores: ['#04120d', '#34d399'] }
   };
 
   const TAMANHOS_FONTE = [
@@ -55,6 +60,39 @@
   let menuFamFonteAberto = false;
   let opcoesClienteAberto = true;
   let opcoesGeraisAberto = true;
+
+  function obterAuthFirebase() {
+    try {
+      if (window.firebase && typeof window.firebase.auth === 'function') {
+        if (window.firebase.apps && window.firebase.apps.length > 0) {
+          return window.firebase.auth();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function normalizarEmail(emailDigitado) {
+    const limpo = String(emailDigitado || '').trim().toLowerCase();
+    return limpo && limpo.includes('@') ? limpo : '';
+  }
+
+  function removerSenhaDaConta(conta) {
+    if (!conta || typeof conta !== 'object') return conta;
+    const copia = { ...conta };
+    delete copia.senha;
+    return copia;
+  }
+
+  function limparSenhaSeSincronizado(conta) {
+    if (!conta || typeof conta !== 'object') return conta;
+    if (conta.syncFirebase || conta.firebaseUid) {
+      const copia = { ...conta };
+      delete copia.senha;
+      return copia;
+    }
+    return { ...conta };
+  }
 
   function normalizarUsuario(valor) {
     return String(valor || '').trim().toLowerCase().replace(/^@+/, '');
@@ -90,6 +128,29 @@
     } catch (_) {}
   }
 
+  function obterConjuntoExcluidas() {
+    const lista = lerJson(CHAVE_EXCLUIDAS, []);
+    return new Set(
+      (Array.isArray(lista) ? lista : [])
+        .map((v) => normalizarUsuario(v))
+        .filter(Boolean)
+    );
+  }
+
+  function contaEstaExcluida(conta, excluidas) {
+    if (!conta || !excluidas || excluidas.size === 0) return false;
+    const chavesConta = [
+      conta.id,
+      conta.firebaseUid,
+      conta.email,
+      conta.usuario,
+      conta.barbeiroId
+    ]
+      .map((v) => normalizarUsuario(v))
+      .filter(Boolean);
+    return chavesConta.some((k) => excluidas.has(k));
+  }
+
   function obterTema() {
     const salvo = lerJson(chaves.tema, null);
     if (salvo && TEMAS[salvo]) return salvo;
@@ -100,9 +161,7 @@
   function aplicarTema(temaId) {
     const id = TEMAS[temaId] ? temaId : 'dark';
     salvarJson(chaves.tema, id);
-    if (document.body) {
-      document.body.dataset.tema = id;
-    }
+    if (document.body) document.body.dataset.tema = id;
   }
 
   function obterFonteTam() {
@@ -113,9 +172,7 @@
   function aplicarFonteTam(fonteId) {
     const id = TAMANHOS_FONTE.some((f) => f.id === fonteId) ? fonteId : 'normal';
     salvarJson(CHAVE_FONTE_TAM, id);
-    if (document.documentElement) {
-      document.documentElement.dataset.fonte = id;
-    }
+    if (document.documentElement) document.documentElement.dataset.fonte = id;
   }
 
   function obterFonteFam() {
@@ -126,9 +183,7 @@
   function aplicarFonteFam(famId) {
     const fam = FAMILIAS_FONTE.find((f) => f.id === famId) || FAMILIAS_FONTE[0];
     salvarJson(CHAVE_FONTE_FAM, fam.id);
-    if (document.documentElement) {
-      document.documentElement.style.setProperty('--fonte-app', fam.css);
-    }
+    if (document.documentElement) document.documentElement.style.setProperty('--fonte-app', fam.css);
   }
 
   function emitirEstado() {
@@ -138,33 +193,94 @@
   }
 
   function lerContas() {
+    const excluidas = obterConjuntoExcluidas();
     const contasSalvas = lerJson(chaves.contas, []);
     const mapa = new Map();
     contasIniciais.forEach((c) => {
-      const k = normalizarUsuario(c.usuario || c.id);
-      if (k) mapa.set(k, normalizarContaValidade({ ...c }));
+      if (contaEstaExcluida(c, excluidas)) return;
+      const limpa = limparSenhaSeSincronizado(c);
+      const k = normalizarUsuario(limpa.usuario || limpa.id);
+      if (k) mapa.set(k, normalizarContaValidade({ ...limpa }));
     });
     if (Array.isArray(contasSalvas)) {
       contasSalvas.forEach((c) => {
-        if (!c) return;
-        const user = c.usuario || (c.email ? String(c.email).split('@')[0] : '');
-        const k = normalizarUsuario(user || c.id);
-        if (k) mapa.set(k, normalizarContaValidade({ ...c, usuario: user || k }));
+        if (!c || contaEstaExcluida(c, excluidas)) return;
+        const limpa = limparSenhaSeSincronizado(c);
+        const user = limpa.usuario || (limpa.email ? String(limpa.email).split('@')[0] : '');
+        const k = normalizarUsuario(user || limpa.id);
+        if (k) mapa.set(k, normalizarContaValidade({ ...limpa, usuario: user || k }));
       });
     }
-    const lista = Array.from(mapa.values());
-    salvarJson(chaves.contas, lista);
-    return lista;
+    return Array.from(mapa.values());
   }
 
   function salvarContas(lista) {
-    const normalizadas = (Array.isArray(lista) ? lista : []).map((c) => normalizarContaValidade(c));
-    salvarJson(chaves.contas, normalizadas);
+    const excluidas = obterConjuntoExcluidas();
+    const limpas = (Array.isArray(lista) ? lista : [])
+      .filter((c) => c && !contaEstaExcluida(c, excluidas))
+      .map((c) => normalizarContaValidade(limparSenhaSeSincronizado(c)));
+    salvarJson(chaves.contas, limpas);
     emitirEstado();
   }
 
+  function espelharContaAutenticadaNoEstado(user, extras = {}) {
+    if (!user || !user.email) return null;
+    const emailNorm = normalizarEmail(user.email);
+    const excluidas = obterConjuntoExcluidas();
+    if (excluidas.has(emailNorm) || excluidas.has(normalizarUsuario(user.uid))) {
+      return null;
+    }
+
+    const usuarioBase = normalizarUsuario(extras.usuario || emailNorm.split('@')[0]);
+    const ehAdmin = user.uid === ADMIN_UID_FIREBASE;
+    const contas = lerContas();
+
+    const idx = contas.findIndex(
+      (c) =>
+        (c.firebaseUid && c.firebaseUid === user.uid) ||
+        (c.email && normalizarEmail(c.email) === emailNorm) ||
+        contaBateUsuario(c, usuarioBase)
+    );
+
+    const anterior = idx >= 0 ? contas[idx] : {};
+    const perfilFinal = ehAdmin
+      ? 'admin'
+      : (extras.perfil || anterior.perfil || 'barbeiro');
+
+    const agora = Date.now();
+    const contaEspelhada = normalizarContaValidade(
+      limparSenhaSeSincronizado({
+        ...anterior,
+        ...extras,
+        id: anterior.id || user.uid,
+        firebaseUid: user.uid,
+        syncFirebase: true,
+        email: emailNorm,
+        usuario: anterior.usuario || usuarioBase,
+        nome: extras.nome || anterior.nome || user.displayName || emailNorm.split('@')[0],
+        perfil: perfilFinal,
+        barbeiroId:
+          perfilFinal === 'barbeiro'
+            ? normalizarUsuario(extras.barbeiroId || anterior.barbeiroId || usuarioBase)
+            : (anterior.barbeiroId || null),
+        criadoEm: anterior.criadoEm || agora,
+        expiraEm:
+          perfilFinal === 'barbeiro'
+            ? (anterior.expiraEm || agora + DIAS_VALIDADE * MS_DIA)
+            : anterior.expiraEm
+      })
+    );
+
+    if (idx >= 0) contas[idx] = contaEspelhada;
+    else contas.push(contaEspelhada);
+
+    salvarContas(contas);
+    return contaEspelhada;
+  }
+
   function obterSessao() {
-    return lerJson(chaves.sessaoAtiva, null);
+    const sessao = lerJson(chaves.sessaoAtiva, null);
+    return sessao ? removerSenhaDaConta(sessao) : null;
   }
 
   function obterConfigApp() {
@@ -189,23 +305,9 @@
   }
 
   function tocarBeepSuave() {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = 784;
-      gain.gain.value = 0.04;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      setTimeout(() => {
-        osc.stop();
-        ctx.close().catch(() => {});
-      }, 140);
-    } catch (_) {}
+    if (window.NaReguaAlerta?.tocarSom) {
+      window.NaReguaAlerta.tocarSom('padrao');
+    }
   }
 
   function dispararToastCelular(titulo, mensagem) {
@@ -238,7 +340,7 @@
     if (window.NaReguaAlerta?.disparar && vaiLigar) {
       window.NaReguaAlerta.disparar({
         titulo: '🔔 Notificações ativadas',
-        mensagem: 'Você receberá alertas da fila e da barbearia com som no celular.',
+        mensagem: 'Receberá alertas da fila e da barbearia com som no telemóvel.',
         tipo: 'padrao',
         tag: 'notif-status'
       });
@@ -246,7 +348,7 @@
       dispararToastCelular(
         vaiLigar ? 'Notificações ativadas' : 'Notificações desativadas',
         vaiLigar
-          ? 'Você receberá avisos da fila e do atendimento no site.'
+          ? 'Receberá avisos da fila e do atendimento no site.'
           : 'Alertas de notificação pausados neste aparelho.'
       );
     }
@@ -316,15 +418,16 @@
     emitirEstado();
   }
 
-  function obterStatusLoja(barbeiroId = 'barb-1') {
+  function obterStatusLoja(barbeiroId = '') {
     const mapa = lerJson(chaves.statusLoja, {});
-    const atual = mapa[barbeiroId];
+    const atual = barbeiroId ? mapa[barbeiroId] : null;
     return { aberta: atual ? atual.aberta !== false : true, atualizadoEm: atual?.atualizadoEm || null };
   }
 
   function definirStatusLoja(barbeiroId, aberta) {
     const sessao = obterSessao();
-    const idAlvo = String(barbeiroId || sessao?.barbeiroId || sessao?.id || 'barb-1').toLowerCase();
+    const idAlvo = String(barbeiroId || sessao?.barbeiroId || sessao?.id || '').toLowerCase();
+    if (!idAlvo) return;
     const mapa = lerJson(chaves.statusLoja, {});
     mapa[idAlvo] = { aberta: Boolean(aberta), atualizadoEm: Date.now() };
     salvarJson(chaves.statusLoja, mapa);
@@ -410,24 +513,13 @@
           <button type="button" id="btnFecharRecupX" class="btn-acao-sm btn-editar">✕</button>
         </div>
         <p style="margin:0 0 12px;color:var(--texto-secundario);font-size:0.88rem;">
-          Informe seu usuário e e-mail ou WhatsApp cadastrado para definir uma nova senha.
+          Informe o e-mail cadastrado na sua conta para receber o link oficial de redefinição do Firebase.
         </p>
         <form id="formRecupSenha" class="auth-form">
-          <label class="auth-campo">
-            <span>Usuário</span>
-            <input type="text" id="recupUsuario" required placeholder="ex: joaosilva" />
-          </label>
-          <label class="auth-campo">
-            <span>E-mail ou WhatsApp</span>
-            <input type="text" id="recupContato" placeholder="voce@email.com ou (21) 99999-9999" />
-          </label>
-          <label class="auth-campo">
-            <span>Nova senha</span>
-            <input type="password" id="recupNovaSenha" required placeholder="Mínimo 4 caracteres" />
-          </label>
+          <label class="auth-campo"><span>E-mail cadastrado</span><input type="email" id="recupEmail" required placeholder="voce@email.com" /></label>
           <div id="recupMsg" class="auth-erro"></div>
           <div class="conta-acoes-stack">
-            <button type="submit" class="auth-submit">Salvar nova senha</button>
+            <button type="submit" class="auth-submit">Enviar link de redefinição</button>
             <button type="button" id="btnFecharRecup" class="auth-aba">Cancelar</button>
           </div>
         </form>
@@ -443,52 +535,41 @@
       if (ev.target === backdrop) fechar();
     });
 
-    backdrop.querySelector('#formRecupSenha')?.addEventListener('submit', (ev) => {
+    backdrop.querySelector('#formRecupSenha')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const user = normalizarUsuario(backdrop.querySelector('#recupUsuario')?.value);
-      const contato = String(backdrop.querySelector('#recupContato')?.value || '').trim().toLowerCase();
-      const novaSenha = String(backdrop.querySelector('#recupNovaSenha')?.value || '').trim();
+      const email = normalizarEmail(backdrop.querySelector('#recupEmail')?.value);
       const msgEl = backdrop.querySelector('#recupMsg');
+      const auth = obterAuthFirebase();
 
-      if (!user || novaSenha.length < 4) {
+      if (!email) {
         if (msgEl) {
           msgEl.style.color = '#f87171';
-          msgEl.textContent = 'Informe o usuário e uma senha com pelo menos 4 caracteres.';
+          msgEl.textContent = 'Informe um e-mail válido.';
         }
         return;
       }
 
-      const lista = lerContas();
-      const idx = lista.findIndex((c) => contaBateUsuario(c, user));
-      if (idx === -1) {
+      if (!auth) {
         if (msgEl) {
           msgEl.style.color = '#f87171';
-          msgEl.textContent = 'Usuário não encontrado.';
+          msgEl.textContent = 'Firebase Auth não inicializado.';
         }
         return;
       }
 
-      const conta = lista[idx];
-      if (contato) {
-        const emailOk = conta.email && String(conta.email).trim().toLowerCase() === contato;
-        const zapOk = conta.whatsapp && String(conta.whatsapp).replace(/\D/g, '') === contato.replace(/\D/g, '');
-        if ((conta.email || conta.whatsapp) && !emailOk && !zapOk) {
-          if (msgEl) {
-            msgEl.style.color = '#f87171';
-            msgEl.textContent = 'E-mail ou WhatsApp não confere com a conta.';
-          }
-          return;
+      try {
+        await auth.sendPasswordResetEmail(email);
+        if (msgEl) {
+          msgEl.style.color = '#4ade80';
+          msgEl.textContent = 'Link enviado! Verifique a caixa de entrada e o spam.';
+        }
+        setTimeout(fechar, 1400);
+      } catch (_) {
+        if (msgEl) {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent = 'Não foi possível enviar. Verifique se o e-mail está correto.';
         }
       }
-
-      lista[idx] = { ...conta, senha: novaSenha };
-      salvarContas(lista);
-
-      if (msgEl) {
-        msgEl.style.color = '#4ade80';
-        msgEl.textContent = 'Senha atualizada! Já pode entrar.';
-      }
-      setTimeout(fechar, 800);
     });
   }
 
@@ -519,7 +600,7 @@
         <div class="destaque-cadeira">
           <div class="destaque-cadeira-tag">NA CADEIRA AGORA</div>
           <div class="destaque-cadeira-nome" style="font-size:2rem;">${atual ? atual.nome : 'Cadeira livre'}</div>
-          <div class="destaque-cadeira-sub">${atual ? `${atual.servicoNome || 'Corte Social'} · ${atual.barbeiroId || 'barb-1'}` : 'Aguardando próximo cliente'}</div>
+          <div class="destaque-cadeira-sub">${atual ? `${atual.servicoNome || 'Corte Social'}${atual.barbeiroId ? ` · ${atual.barbeiroId}` : ''}` : 'A aguardar próximo cliente'}</div>
         </div>
         <div class="proximo-box" style="margin-top:14px;">
           <div>
@@ -567,7 +648,7 @@
         <div class="conta-avatar-box">
           <img id="contaAvatarPreview" src="${fotoAtual}" alt="Foto de perfil" class="conta-avatar-img" onerror="this.style.display='none'" />
           <div>
-            <strong>${contaAtual.nome || sessao.nome || 'Usuário'}</strong>
+            <strong>${contaAtual.nome || sessao.nome || 'Utilizador'}</strong>
             <div class="fila-card-meta">${sessao.visitante ? 'Modo visitante' : `Perfil: ${sessao.perfil}`}</div>
             <label class="btn-acao-sm btn-editar" style="display:inline-block;margin-top:6px;">
               📷 Trocar foto
@@ -577,26 +658,11 @@
         </div>
 
         <form id="formEditarConta" class="auth-form">
-          <label class="auth-campo">
-            <span>CPF (não pode ser editado)</span>
-            <input type="text" value="${cpfValor}" ${temCpf ? 'disabled' : 'readonly'} />
-          </label>
-          <label class="auth-campo">
-            <span>Nome</span>
-            <input type="text" id="contaNome" value="${contaAtual.nome || sessao.nome || ''}" required />
-          </label>
-          <label class="auth-campo">
-            <span>WhatsApp</span>
-            <input type="text" id="contaWhatsapp" value="${contaAtual.whatsapp || ''}" placeholder="(21) 99999-9999" />
-          </label>
-          <label class="auth-campo">
-            <span>E-mail</span>
-            <input type="email" id="contaEmail" value="${contaAtual.email || ''}" placeholder="voce@email.com" />
-          </label>
-          <label class="auth-campo">
-            <span>Nova Senha (deixe vazio para manter)</span>
-            <input type="password" id="contaNovaSenha" placeholder="Opcional" />
-          </label>
+          <label class="auth-campo"><span>CPF (não pode ser editado)</span><input type="text" value="${cpfValor}" ${temCpf ? 'disabled' : 'readonly'} /></label>
+          <label class="auth-campo"><span>Nome</span><input type="text" id="contaNome" value="${contaAtual.nome || sessao.nome || ''}" required /></label>
+          <label class="auth-campo"><span>WhatsApp</span><input type="text" id="contaWhatsapp" value="${contaAtual.whatsapp || ''}" placeholder="(21) 99999-9999" /></label>
+          <label class="auth-campo"><span>E-mail</span><input type="email" id="contaEmail" value="${contaAtual.email || ''}" placeholder="voce@email.com" /></label>
+          <label class="auth-campo"><span>Nova Senha no Firebase (deixe vazio para manter)</span><input type="password" id="contaNovaSenha" placeholder="Mínimo 6 caracteres" /></label>
           <div id="contaMsg" class="auth-erro"></div>
 
           <div class="conta-acoes-stack">
@@ -605,7 +671,7 @@
               <button type="button" id="btnSairContaModal" class="auth-aba">🚪 Sair</button>
               <button type="button" id="btnFecharContaModal" class="auth-aba">Fechar</button>
             </div>
-            <button type="button" id="btnExcluirContaModal" class="btn-perigo-conta">🗑️ Excluir minha conta permanentemente</button>
+            <button type="button" id="btnExcluirContaModal" class="btn-perigo-conta">🗑️ Excluir a minha conta permanentemente</button>
           </div>
         </form>
       </div>
@@ -641,11 +707,11 @@
       definirSessao(null);
     });
 
-    backdrop.querySelector('#formEditarConta')?.addEventListener('submit', (ev) => {
+    backdrop.querySelector('#formEditarConta')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const nome = backdrop.querySelector('#contaNome')?.value.trim();
       const whatsapp = backdrop.querySelector('#contaWhatsapp')?.value.trim();
-      const email = backdrop.querySelector('#contaEmail')?.value.trim();
+      const email = normalizarEmail(backdrop.querySelector('#contaEmail')?.value);
       const novaSenha = String(backdrop.querySelector('#contaNovaSenha')?.value || '').trim();
       const msgEl = backdrop.querySelector('#contaMsg');
 
@@ -654,18 +720,43 @@
         return;
       }
 
+      const auth = obterAuthFirebase();
+      if (novaSenha) {
+        if (novaSenha.length < 6) {
+          if (msgEl) {
+            msgEl.style.color = '#f87171';
+            msgEl.textContent = 'A nova senha no Firebase precisa ter pelo menos 6 caracteres.';
+          }
+          return;
+        }
+        if (auth?.currentUser) {
+          try {
+            await auth.currentUser.updatePassword(novaSenha);
+          } catch (_) {
+            if (msgEl) {
+              msgEl.style.color = '#f87171';
+              msgEl.textContent = 'Por segurança, saia e entre novamente antes de trocar a senha.';
+            }
+            return;
+          }
+        }
+      }
+
       const lista = lerContas();
       const idx = lista.findIndex((c) => normalizarUsuario(c.usuario) === normalizarUsuario(sessao.usuario));
-      const atualizada = {
+      const atualizada = limparSenhaSeSincronizado({
         ...(idx >= 0 ? lista[idx] : contaAtual),
         nome,
         whatsapp,
-        email,
-        foto: fotoPendente || contaAtual.foto || null,
-        senha: novaSenha ? novaSenha : (idx >= 0 ? lista[idx].senha : contaAtual.senha || '123')
-      };
+        email: email || contaAtual.email || '',
+        foto: fotoPendente || contaAtual.foto || null
+      });
       if (idx >= 0) lista[idx] = atualizada;
       salvarContas(lista);
+
+      if (auth?.currentUser) {
+        espelharContaAutenticadaNoEstado(auth.currentUser, atualizada);
+      }
 
       definirSessao({
         ...sessao,
@@ -682,13 +773,27 @@
       setTimeout(fechar, 450);
     });
 
-    backdrop.querySelector('#btnExcluirContaModal')?.addEventListener('click', () => {
+    backdrop.querySelector('#btnExcluirContaModal')?.addEventListener('click', async () => {
+      const msgEl = backdrop.querySelector('#contaMsg');
       if (sessao.visitante) {
         fechar();
         definirSessao(null);
         return;
       }
       if (!window.confirm('Deseja mesmo excluir esta conta permanentemente?')) return;
+      const auth = obterAuthFirebase();
+      try {
+        if (auth?.currentUser) await auth.currentUser.delete();
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent =
+            err?.code === 'auth/requires-recent-login'
+              ? 'Entre novamente para confirmar a exclusão da conta.'
+              : 'Não foi possível excluir a conta no Firebase.';
+        }
+        return;
+      }
       const restante = lerContas().filter(
         (c) => normalizarUsuario(c.usuario) !== normalizarUsuario(sessao.usuario)
       );
@@ -883,7 +988,7 @@
                     ? `
                   <label class="config-check-linha">
                     <input type="checkbox" id="chkVibrarProximo" ${cfgApp.vibrarProximo ? 'checked' : ''} />
-                    <span>Vibrar celular quando estiver próximo ou na sua vez</span>
+                    <span>Vibrar telemóvel quando estiver próximo ou na sua vez</span>
                   </label>
                   <label class="config-check-linha">
                     <input type="checkbox" id="chkHorarioEstimado" ${cfgApp.mostrarHorarioEstimado ? 'checked' : ''} />
@@ -907,7 +1012,7 @@
                   ? `
                 <label class="config-check-linha">
                   <input type="checkbox" id="chkNotifSite" ${cfgApp.notificacaoCelular !== false ? 'checked' : ''} />
-                  <span>Ativar notificações no site e celular</span>
+                  <span>Ativar notificações no site e telemóvel</span>
                 </label>
                 <label class="config-check-linha">
                   <input type="checkbox" id="chkSomAlerta" ${cfgApp.somAlerta !== false ? 'checked' : ''} />
@@ -1043,35 +1148,20 @@
         </div>
         <form id="authForm" class="auth-form" novalidate>
           <div id="camposCadastro" class="auth-form oculto">
-            <label class="auth-campo">
-              <span>Nome completo</span>
-              <input type="text" id="authNome" autocomplete="name" placeholder="Seu nome completo" />
-            </label>
-            <label class="auth-campo">
-              <span>WhatsApp</span>
-              <input type="tel" id="authWhatsapp" autocomplete="tel" placeholder="(21) 99999-9999" />
-            </label>
-            <label class="auth-campo">
-              <span>E-mail</span>
-              <input type="email" id="authEmail" autocomplete="email" placeholder="voce@email.com" />
-            </label>
-            <label class="auth-campo">
-              <span>CPF (opcional)</span>
-              <input type="text" id="authCpf" inputmode="numeric" placeholder="000.000.000-00" />
-            </label>
+            <label class="auth-campo"><span>Nome completo</span><input type="text" id="authNome" autocomplete="name" placeholder="Seu nome completo" /></label>
+            <label class="auth-campo"><span>WhatsApp</span><input type="tel" id="authWhatsapp" autocomplete="tel" placeholder="(21) 99999-9999" /></label>
+            <label class="auth-campo"><span>E-mail</span><input type="email" id="authEmail" required autocomplete="email" placeholder="voce@email.com" /></label>
+            <label class="auth-campo"><span>CPF (opcional)</span><input type="text" id="authCpf" inputmode="numeric" placeholder="000.000.000-00" /></label>
           </div>
-          <label class="auth-campo">
-            <span>Usuário</span>
-            <input type="text" id="authUsuario" autocomplete="username" required placeholder="ex: joaosilva" />
-          </label>
+          <label class="auth-campo"><span>E-mail ou utilizador</span><input type="text" id="authUsuario" autocomplete="username" required placeholder="ex: gustavodavijj@gmail.com" /></label>
           <label class="auth-campo">
             <span>Senha</span>
             <div class="auth-senha-wrap">
-              <input type="password" id="authSenha" autocomplete="current-password" required placeholder="Sua senha" />
+              <input type="password" id="authSenha" autocomplete="current-password" required placeholder="A sua senha" />
               <button type="button" id="btnToggleSenha" class="auth-olho" aria-label="Mostrar senha">👁</button>
             </div>
           </label>
-          <button type="button" id="btnEsqueciSenha" class="auth-link-btn">Esqueci minha senha</button>
+          <button type="button" id="btnEsqueciSenha" class="auth-link-btn">Esqueci a minha senha</button>
           <div id="authErro" class="auth-erro" aria-live="polite"></div>
           <button type="submit" id="authSubmit" class="auth-submit">Entrar na Conta</button>
         </form>
@@ -1089,6 +1179,8 @@
         sec.id = id;
         sec.className = 'secao-perfil oculto';
         main.appendChild(sec);
+      } else {
+        sec.classList.add('secao-perfil');
       }
       if (sec.dataset.pronto !== '1') {
         sec.dataset.pronto = '1';
@@ -1099,11 +1191,14 @@
     return main;
   }
 
-  function definirSessao(sessao) {
-    if (sessao) salvarJson(chaves.sessaoAtiva, sessao);
+  function definirSessao(sessao, opts = {}) {
+    const syncAuth = opts.syncAuth !== false;
+    if (sessao) salvarJson(chaves.sessaoAtiva, removerSenhaDaConta(sessao));
     else {
       try {
         localStorage.removeItem(chaves.sessaoAtiva);
+        const auth = obterAuthFirebase();
+        if (syncAuth && auth?.currentUser) auth.signOut().catch(() => {});
       } catch (_) {}
     }
 
@@ -1135,15 +1230,35 @@
     const btnEsqueci = document.getElementById('btnEsqueciSenha');
     const submitBtn = document.getElementById('authSubmit');
     const erroEl = document.getElementById('authErro');
+    const usuarioInputEl = document.getElementById('authUsuario');
+    const usuarioLabel = usuarioInputEl?.closest('.auth-campo');
+    const senhaInputEl = document.getElementById('authSenha');
+
+    const emailInputCadastro = document.getElementById('authEmail');
+    if (emailInputCadastro) emailInputCadastro.required = true;
 
     abas.forEach((btn) => {
       btn.addEventListener('click', () => {
         modo = btn.dataset.modo;
+        const ehCadastro = modo === 'cadastro';
+
         abas.forEach((b) => b.classList.toggle('ativa', b === btn));
-        camposCadastro?.classList.toggle('oculto', modo !== 'cadastro');
-        btnEsqueci?.classList.toggle('oculto', modo === 'cadastro');
-        submitBtn.textContent = modo === 'cadastro' ? 'Criar Conta de Cliente' : 'Entrar na Conta';
-        erroEl.textContent = '';
+        camposCadastro?.classList.toggle('oculto', !ehCadastro);
+        btnEsqueci?.classList.toggle('oculto', ehCadastro);
+
+        if (usuarioLabel) usuarioLabel.classList.toggle('oculto', ehCadastro);
+        if (usuarioInputEl) {
+          usuarioInputEl.required = !ehCadastro;
+          if (ehCadastro) usuarioInputEl.value = '';
+          usuarioInputEl.autocomplete = ehCadastro ? 'off' : 'username';
+        }
+        if (senhaInputEl) {
+          senhaInputEl.autocomplete = ehCadastro ? 'new-password' : 'current-password';
+          if (ehCadastro) senhaInputEl.value = '';
+        }
+
+        submitBtn.textContent = ehCadastro ? 'Criar Conta de Cliente' : 'Entrar na Conta';
+        if (erroEl) erroEl.textContent = '';
       });
     });
 
@@ -1166,80 +1281,163 @@
       });
     });
 
-    form.addEventListener('submit', (ev) => {
+    form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const nome = document.getElementById('authNome')?.value.trim() || '';
       const whatsapp = document.getElementById('authWhatsapp')?.value.trim() || '';
-      const email = document.getElementById('authEmail')?.value.trim() || '';
+      const email = normalizarEmail(document.getElementById('authEmail')?.value);
       const cpf = document.getElementById('authCpf')?.value.trim() || '';
-      const usuario = normalizarUsuario(document.getElementById('authUsuario')?.value);
+      const usuarioInput =
+        modo === 'cadastro'
+          ? (email ? email.split('@')[0] : '')
+          : (document.getElementById('authUsuario')?.value.trim() || '');
+      const usuario = normalizarUsuario(usuarioInput);
       const senha = String(document.getElementById('authSenha')?.value || '').trim();
       const contas = lerContas();
+      const auth = obterAuthFirebase();
 
-      if (!usuario || !senha) {
-        erroEl.textContent = 'Preencha usuário e senha.';
+      if (modo === 'login' && (!usuarioInput || !senha)) {
+        if (erroEl) erroEl.textContent = 'Preencha e-mail/utilizador e senha.';
         return;
       }
 
       if (modo === 'cadastro') {
+        if (!auth) {
+          if (erroEl) erroEl.textContent = 'Firebase Authentication indisponível. Verifique a ligação e recarregue.';
+          return;
+        }
         if (!nome) {
-          erroEl.textContent = 'Informe seu nome completo para criar conta.';
+          if (erroEl) erroEl.textContent = 'Informe o seu nome completo para criar conta.';
           return;
         }
-        if (!whatsapp && !email) {
-          erroEl.textContent = 'Informe pelo menos WhatsApp ou e-mail.';
+        if (!email) {
+          if (erroEl) erroEl.textContent = 'Informe um e-mail válido para criar conta e recuperar a senha.';
           return;
         }
-        if (contas.some((c) => contaBateUsuario(c, usuario))) {
-          erroEl.textContent = 'Esse usuário já existe.';
+        if (senha.length < 6) {
+          if (erroEl) erroEl.textContent = 'A senha precisa ter pelo menos 6 caracteres (padrão Firebase).';
           return;
         }
+        if (usuario && contas.some((c) => contaBateUsuario(c, usuario))) {
+          if (erroEl) erroEl.textContent = 'Esse utilizador já existe.';
+          return;
+        }
+
+        let uid = null;
+        try {
+          const cred = await auth.createUserWithEmailAndPassword(email, senha);
+          uid = cred?.user?.uid || null;
+        } catch (err) {
+          if (erroEl) {
+            erroEl.textContent =
+              err?.code === 'auth/email-already-in-use'
+                ? 'Esse e-mail já está registado no Firebase.'
+                : 'Erro ao criar conta no Firebase. Tente novamente.';
+          }
+          return;
+        }
+
         const novaConta = {
-          id: `cli-${Date.now()}`,
+          id: uid || `cli-${Date.now()}`,
+          firebaseUid: uid,
+          syncFirebase: Boolean(uid),
           nome,
           whatsapp,
           email,
           cpf,
-          usuario,
-          senha,
+          usuario: usuario || normalizarUsuario(email.split('@')[0]),
           perfil: 'cliente',
           barbeiroId: null
         };
         contas.push(novaConta);
         salvarContas(contas);
-        erroEl.textContent = '';
-        definirSessao({ ...novaConta });
+        if (uid) {
+          espelharContaAutenticadaNoEstado({ uid, email, displayName: nome }, novaConta);
+        }
+        if (erroEl) erroEl.textContent = '';
+        definirSessao(removerSenhaDaConta({ ...novaConta }));
         return;
       }
 
-      const conta = contas.find(
-        (c) => contaBateUsuario(c, usuario) && String(c.senha || '').trim() === senha
+      const contaExistente = contas.find(
+        (c) =>
+          (usuario && contaBateUsuario(c, usuario)) ||
+          (c.email && String(c.email).toLowerCase() === usuarioInput.toLowerCase())
       );
-      if (!conta) {
-        erroEl.textContent = 'Usuário ou senha inválidos.';
-        return;
+
+      const emailLogin = usuarioInput.includes('@')
+        ? usuarioInput.toLowerCase()
+        : normalizarEmail(contaExistente?.email);
+
+      let cred = null;
+      let logouNoFirebase = false;
+
+      if (auth && emailLogin) {
+        try {
+          cred = await auth.signInWithEmailAndPassword(emailLogin, senha);
+          logouNoFirebase = Boolean(cred?.user?.uid);
+        } catch (_) {
+          logouNoFirebase = false;
+        }
       }
 
-      if (conta.perfil === 'barbeiro') {
-        const val = normalizarContaValidade(conta);
-        if (val.expiraEm && Date.now() >= Number(val.expiraEm)) {
-          erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Solicite renovação ao admin.';
+      if (!logouNoFirebase) {
+        const senhaLocalOk =
+          contaExistente &&
+          String(contaExistente.senha || '').trim() !== '' &&
+          String(contaExistente.senha).trim() === senha;
+
+        if (!senhaLocalOk) {
+          if (erroEl) erroEl.textContent = 'E-mail ou senha inválidos.';
           return;
         }
       }
 
-      erroEl.textContent = '';
-      definirSessao({
-        id: conta.id,
-        nome: conta.nome,
-        whatsapp: conta.whatsapp || '',
-        email: conta.email || '',
-        cpf: conta.cpf || '',
-        foto: conta.foto || null,
-        usuario: normalizarUsuario(conta.usuario) || usuario,
-        perfil: conta.perfil,
-        barbeiroId: conta.perfil === 'barbeiro' ? (conta.barbeiroId || conta.id) : null
-      });
+      const uidFirebase = cred?.user?.uid || contaExistente?.firebaseUid || null;
+      const ehAdmin = uidFirebase === ADMIN_UID_FIREBASE;
+
+      const contaFinal = contaExistente || {
+        id: uidFirebase || `usr-${Date.now()}`,
+        nome: ehAdmin ? 'Admin Master' : emailLogin.split('@')[0],
+        usuario: normalizarUsuario(emailLogin.split('@')[0]),
+        email: emailLogin,
+        perfil: ehAdmin ? 'admin' : 'cliente',
+        barbeiroId: null
+      };
+
+      const perfilFinal = ehAdmin ? 'admin' : (contaFinal.perfil || 'cliente');
+
+      if (perfilFinal === 'barbeiro') {
+        const val = normalizarContaValidade(contaFinal);
+        if (val.expiraEm && Date.now() >= Number(val.expiraEm)) {
+          if (erroEl) erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Solicite renovação ao admin.';
+          return;
+        }
+      }
+
+      if (logouNoFirebase && cred?.user) {
+        espelharContaAutenticadaNoEstado(cred.user, {
+          ...contaFinal,
+          perfil: perfilFinal
+        });
+      }
+
+      if (erroEl) erroEl.textContent = '';
+      definirSessao(
+        removerSenhaDaConta({
+          id: uidFirebase || contaFinal.id,
+          nome: contaFinal.nome,
+          whatsapp: contaFinal.whatsapp || '',
+          email: contaFinal.email || emailLogin,
+          cpf: contaFinal.cpf || '',
+          foto: contaFinal.foto || null,
+          usuario: normalizarUsuario(contaFinal.usuario) || usuario,
+          perfil: perfilFinal,
+          syncFirebase: logouNoFirebase || Boolean(contaFinal.syncFirebase || contaFinal.firebaseUid),
+          firebaseUid: uidFirebase || null,
+          barbeiroId: perfilFinal === 'barbeiro' ? (contaFinal.barbeiroId || contaFinal.id) : null
+        })
+      );
     });
   }
 
@@ -1252,11 +1450,12 @@
     const sessao = obterSessao();
     const authBox = document.getElementById('authBox');
     const footer = document.getElementById('rodapeApp') || document.getElementById('slot-footer');
+    const secoes = document.querySelectorAll('.secao-perfil, .aba-secao');
 
     if (!sessao) {
       authBox?.classList.remove('oculto');
       footer?.classList.add('oculto');
-      document.querySelectorAll('.secao-perfil').forEach((sec) => sec.classList.add('oculto'));
+      secoes.forEach((sec) => sec.classList.add('oculto'));
       return;
     }
 
@@ -1271,10 +1470,26 @@
           ? 'aba-barbeiro'
           : 'aba-cliente';
 
-    document.querySelectorAll('.secao-perfil').forEach((sec) => {
+    secoes.forEach((sec) => {
       sec.classList.toggle('oculto', sec.id !== abaPermitida);
     });
   }
+
+  document.addEventListener('naregua:auth-alterado', (ev) => {
+    const user = ev?.detail?.user;
+    const sessao = obterSessao();
+    if (!user) {
+      if (sessao && !sessao.visitante) {
+        definirSessao(null, { syncAuth: false });
+      }
+      return;
+    }
+
+    const espelhada = espelharContaAutenticadaNoEstado(user, sessao || {});
+    if (espelhada && (!sessao || sessao.visitante || sessao.email !== espelhada.email)) {
+      definirSessao(removerSenhaDaConta(espelhada), { syncAuth: false });
+    }
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', aplicarEstadoTela);
@@ -1290,6 +1505,7 @@
     alternarNotificacoes,
     lerContas,
     salvarContas,
+    espelharContaAutenticadaNoEstado,
     obterStatusLoja,
     definirStatusLoja,
     enviarNotificacao,
@@ -1300,5 +1516,5 @@
     sair: () => definirSessao(null)
   };
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
-document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 })();

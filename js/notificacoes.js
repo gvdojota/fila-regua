@@ -1,22 +1,42 @@
 (function () {
   let audioCtx = null;
+  let usuarioInteragiu = false;
 
-  function garantirAudio() {
+  function obterAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
     if (!audioCtx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) audioCtx = new Ctx();
+      audioCtx = new Ctx();
     }
+    return audioCtx;
+  }
+
+  async function garantirAudio() {
+    if (!usuarioInteragiu) return null;
+    const ctx = obterAudioContext();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch (_) {}
+    }
+    return ctx;
+  }
+
+  function liberarAudioNaInteracao() {
+    usuarioInteragiu = true;
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
   }
 
-  function tocarSomAlerta(tipo = 'padrao') {
+  async function tocarSomAlerta(tipo = 'padrao') {
+    if (!usuarioInteragiu) return;
     try {
-      garantirAudio();
-      if (!audioCtx) return;
+      const ctx = await garantirAudio();
+      if (!ctx || ctx.state !== 'running') return;
 
-      const agora = audioCtx.currentTime;
+      const agora = ctx.currentTime;
       const notas =
         tipo === 'promo'
           ? [523.25, 659.25, 783.99]
@@ -25,15 +45,15 @@
             : [660, 880];
 
       notas.forEach((freq, i) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, agora + i * 0.14);
         gain.gain.setValueAtTime(0.001, agora + i * 0.14);
         gain.gain.exponentialRampToValueAtTime(0.22, agora + i * 0.14 + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, agora + i * 0.14 + 0.25);
         osc.connect(gain);
-        gain.connect(audioCtx.destination);
+        gain.connect(ctx.destination);
         osc.start(agora + i * 0.14);
         osc.stop(agora + i * 0.14 + 0.28);
       });
@@ -41,7 +61,7 @@
   }
 
   async function pedirPermissao() {
-    garantirAudio();
+    liberarAudioNaInteracao();
     if ('serviceWorker' in navigator) {
       try {
         await navigator.serviceWorker.register('./sw.js');
@@ -60,7 +80,7 @@
     if (cfg.notificacaoCelular === false) return;
 
     if (cfg.somAlerta !== false) {
-      tocarSomAlerta(tipo);
+      await tocarSomAlerta(tipo);
     }
     if (cfg.vibrarProximo !== false && navigator.vibrate) {
       try {
@@ -98,7 +118,8 @@
     } catch (_) {}
   }
 
-  document.addEventListener('pointerdown', garantirAudio, { once: true });
+  document.addEventListener('pointerdown', liberarAudioNaInteracao, { once: true });
+  document.addEventListener('keydown', liberarAudioNaInteracao, { once: true });
 
   window.NaReguaAlerta = {
     pedirPermissao,

@@ -1,0 +1,644 @@
+/* ===== EXTRA UX: BANNER PWA, TICKER, CARD NOTIF, DRAWER, PROMO E FOOTER DEV ===== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#topoApp,
+#corpoApp,
+#rodapeApp,
+.nr-ticker-wrap {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.oculto-ux {
+  display: none !important;
+}
+
+/* Banner PWA no topo */
+.nr-pwa-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #0b261d, #061410);
+  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+  color: #f3f0e8;
+  font-size: 0.85rem;
+}
+
+.nr-pwa-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nr-pwa-info img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+}
+
+.nr-pwa-info strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #e5c158;
+}
+
+.nr-pwa-info span {
+  display: block;
+  font-size: 0.76rem;
+  color: #9cb5aa;
+}
+
+.nr-pwa-acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nr-pwa-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+  background: linear-gradient(135deg, #e5c158 0%, #c89b2b 55%, #9e7319 100%);
+  color: #061410;
+}
+
+.nr-pwa-fechar {
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f3f0e8;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+/* Ticker de avisos em tempo real (ajustado para não cortar nas laterais) */
+.nr-ticker-wrap {
+  width: 100%;
+  overflow: hidden;
+  background: #04100c;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.18);
+  padding: 6px 12px;
+}
+
+.nr-ticker-track {
+  display: inline-block;
+  white-space: nowrap;
+  padding-left: 100%;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  font-weight: 600;
+  color: #e5c158;
+  animation: nrTickerScroll 24s linear infinite;
+}
+
+@keyframes nrTickerScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+/* Card flutuante de permissão de notificação */
+.nr-notif-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9998;
+}
+
+.nr-notif-card {
+  width: min(100%, 380px);
+  background: linear-gradient(180deg, #0c1f19, #061410);
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+  color: #f3f0e8;
+}
+
+.nr-notif-topo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.nr-notif-topo img {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+}
+
+.nr-notif-topo strong {
+  display: block;
+  font-size: 0.95rem;
+  color: #e5c158;
+}
+
+.nr-notif-topo span {
+  display: block;
+  font-size: 0.8rem;
+  color: #9cb5aa;
+  margin-top: 2px;
+}
+
+.nr-notif-x {
+  margin-left: auto;
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f3f0e8;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.nr-notif-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-weight: 900;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background: linear-gradient(135deg, #e5c158 0%, #c89b2b 55%, #9e7319 100%);
+  color: #061410;
+}
+
+/* Drawer lateral */
+#nrDrawerFab {
+  display: none !important;
+}
+
+.nr-icon-btn-menu {
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.nr-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 9996;
+}
+
+.nr-drawer-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(82vw, 300px);
+  height: 100%;
+  background: #061410;
+  border-left: 1px solid rgba(212, 175, 55, 0.28);
+  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 9997;
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.55);
+}
+
+.nr-drawer-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.18);
+}
+
+.nr-drawer-item {
+  width: 100%;
+  text-align: left;
+  border: 1px solid rgba(212, 175, 55, 0.16);
+  background: #0c1f19;
+  color: #f3f0e8;
+  padding: 11px 12px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.nr-drawer-item:hover {
+  border-color: rgba(212, 175, 55, 0.45);
+  background: #122a22;
+}
+
+/* Cards de promoção no topo da aba cliente */
+.nr-promo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.nr-promo-card {
+  background: linear-gradient(180deg, rgba(16, 40, 32, 0.92), rgba(9, 24, 19, 0.96));
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.nr-promo-card strong {
+  display: block;
+  font-size: 0.84rem;
+  color: #e5c158;
+}
+
+.nr-promo-card span {
+  display: block;
+  font-size: 0.74rem;
+  color: #9cb5aa;
+  margin-top: 2px;
+}
+
+/* Rodapé auto-retrátil (somente barra Check-in / Fila) */
+#rodapeApp.nr-rodape-auto {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  transition: transform 0.22s ease, opacity 0.2s ease;
+  will-change: transform;
+}
+
+#rodapeApp.nr-rodape-oculto {
+  transform: translateY(calc(100% + 12px));
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+/* Footer do desenvolvedor no final da página (com folga extra) */
+.nr-dev-footer,
+#rodapeApp .nr-dev-footer,
+.rodape-app .nr-dev-footer {
+  position: static !important;
+  transform: none !important;
+  width: 100%;
+  margin-top: 20px;
+  margin-bottom: 24px;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(8, 26, 20, 0.96), rgba(4, 15, 11, 0.99));
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 40;
+}
+
+.nr-dev-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.nr-dev-texto {
+  font-size: 0.78rem;
+  color: #9cb5aa;
+  overflow-wrap: anywhere;
+}
+
+.nr-dev-texto strong {
+  color: #e5c158;
+  font-weight: 800;
+}
+
+.nr-dev-zap-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #061410;
+  background: linear-gradient(135deg, #25d366 0%, #16a34a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 4px 14px rgba(37, 211, 102, 0.28);
+}
+
+.nr-zap-icon {
+  flex-shrink: 0;
+}
+
+/* Barra de abas de aprovações no Admin */
+.nr-aprov-tabs-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.nr-aprov-tab-btn {
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  background: #0c1f19;
+  color: #f3f0e8;
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.nr-aprov-tab-btn.ativa {
+  background: linear-gradient(135deg, #e5c158 0%, #c89b2b 55%, #9e7319 100%);
+  color: #061410;
+  border-color: transparent;
+}
+
+/* ===== SUBABAS CLIENTE / BARBEIRO COM VISUAL REAL DE SUBABA ===== */
+.nr-conta-subabas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin: 6px 0 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(212, 175, 55, 0.16);
+}
+
+.nr-conta-subabas-titulo {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--texto-secundario, #9cb5aa);
+  padding: 0 2px;
+}
+
+.nr-conta-subabas-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nr-conta-subaba-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--texto-secundario, #9cb5aa);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.nr-conta-subaba-btn:hover {
+  color: var(--texto-principal, #f3f0e8);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.nr-conta-subaba-btn.ativa {
+  background: rgba(212, 175, 55, 0.16);
+  color: #e5c158;
+  border-color: rgba(212, 175, 55, 0.45);
+  box-shadow: none;
+}
+
+/* Seletor de tipo de conta + campos de barbeiro */
+.nr-tipo-conta-box {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nr-tipo-conta-box label {
+  font-size: 0.84rem;
+  color: #e5c158;
+  font-weight: 700;
+}
+
+.nr-tipo-conta-box input[type="text"],
+.nr-tipo-conta-box input[type="tel"],
+.nr-tipo-conta-box input[type="file"],
+.nr-tipo-conta-box select {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.nr-barbeiro-extra {
+  display: grid;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+/* Botão customizado de upload */
+.nr-file-input-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nr-file-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.07);
+  color: #e5c158;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.nr-file-btn:hover {
+  background: rgba(212, 175, 55, 0.14);
+  border-color: rgba(212, 175, 55, 0.75);
+}
+
+.nr-file-icone {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* Bloco inferior: Quer ter o app na sua barbearia? */
+.nr-cta-barbearia-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(16, 40, 32, 0.95), rgba(8, 22, 17, 0.98));
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nr-cta-barbearia-box strong {
+  color: #e5c158;
+  font-size: 0.94rem;
+}
+
+.nr-cta-barbearia-box span {
+  color: #9cb5aa;
+  font-size: 0.8rem;
+}
+
+.nr-cta-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.nr-btn-zap-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 0.86rem;
+  color: #061410;
+  background: linear-gradient(135deg, #25d366 0%, #16a34a 100%);
+}
+
+.nr-erro-msg {
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.badge-pendente {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #061410;
+  background: linear-gradient(135deg, #e5c158 0%, #c89b2b 100%);
+}
+
+body.nr-com-footer-fixo #corpoApp,
+body.nr-com-footer-fixo #slot-corpo {
+  padding-bottom: calc(124px + env(safe-area-inset-bottom, 0px)) !important;
+  scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ===== TEMA ESMERALDA + DOURADO PREMIUM ===== */
+body[data-tema="verde"] {
+  --bg-topo-grad: #0b261d;
+  --bg-fundo: #061410;
+  --bg-card: #0c1f19;
+  --bg-elevado: #122a22;
+  --texto-principal: #f3f0e8;
+  --texto-secundario: #9cb5aa;
+  --borda-suave: rgba(212, 175, 55, 0.16);
+  --destaque: #d4af37;
+  --destaque-borda: rgba(212, 175, 55, 0.38);
+  --destaque-texto: #061410;
+  --glow-destaque: rgba(212, 175, 55, 0.2);
+}
+
+body[data-tema="verde"] .auth-submit,
+body[data-tema="verde"] .btn-primary,
+body[data-tema="verde"] .btn-chamar,
+body[data-tema="verde"] .subaba-btn.ativa,
+body[data-tema="verde"] .subfiltro-chip.ativo,
+body[data-tema="verde"] button[type="submit"] {
+  background: linear-gradient(135deg, #e5c158 0%, #c89b2b 55%, #9e7319 100%) !important;
+  color: #061410 !important;
+  border: 0 !important;
+  font-weight: 900;
+  animation: none !important;
+  box-shadow: 0 6px 18px rgba(212, 175, 55, 0.22);
+}
+
+body[data-tema="verde"] .cartao-corpo,
+body[data-tema="verde"] .fila-card-item,
+body[data-tema="verde"] .admin-metrica,
+body[data-tema="verde"] .barbeiro-cadeira {
+  background: linear-gradient(180deg, rgba(16, 40, 32, 0.92), rgba(9, 24, 19, 0.96));
+  border: 1px solid rgba(212, 175, 55, 0.22) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+body[data-tema="verde"] input,
+body[data-tema="verde"] select,
+body[data-tema="verde"] textarea {
+  background: #071712 !important;
+  color: #f3f0e8 !important;
+  border: 1px solid rgba(212, 175, 55, 0.24) !important;
+  color-scheme: dark;
+  max-width: 100%;
+}
+
+body[data-tema="verde"] input:-webkit-autofill,
+body[data-tema="verde"] input:-webkit-autofill:hover,
+body[data-tema="verde"] input:-webkit-autofill:focus,
+body[data-tema="verde"] input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #071712 inset !important;
+  -webkit-text-fill-color: #f3f0e8 !important;
+  caret-color: #f3f0e8;
+  transition: background-color 9999s ease-out 0s;
+}
+
+body[data-tema="verde"] input:focus,
+body[data-tema="verde"] select:focus,
+body[data-tema="verde"] textarea:focus {
+  border-color: #d4af37 !important;
+  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.18) !important;
+}
+
+body[data-tema="verde"] #btnTrocarBarbeariaVisitante,
+body[data-tema="verde"] #btnTrocarBarbearia {
+  border-color: rgba(212, 175, 55, 0.45) !important;
+  background: rgba(212, 175, 55, 0.1) !important;
+  color: #e5c158 !important;
+}
+
+body[data-tema="verde"] .cabecalho-app,
+body[data-tema="verde"] .rodape-app,
+body[data-tema="verde"] #rodapeApp {
+  background: rgba(6, 20, 16, 0.94) !important;
+  border-color: rgba(212, 175, 55, 0.22) !important;
+}

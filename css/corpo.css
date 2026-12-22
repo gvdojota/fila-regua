@@ -1,7 +1,7 @@
 .corpo-app {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 14px 14px calc(104px + env(safe-area-inset-bottom));
+  padding: 14px 14px calc(124px + env(safe-area-inset-bottom));
   min-height: calc(100vh - 96px);
 }
 
@@ -41,24 +41,33 @@
 .subabas-barra {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px;
+  gap: 5px;
+  padding: 5px;
   border-radius: 16px;
   background: var(--bg-elevado);
   border: 1px solid var(--destaque-borda);
   overflow-x: auto;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.subabas-barra::-webkit-scrollbar {
+  display: none;
 }
 
 .subaba-btn {
   flex: 1 0 auto;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-radius: 12px;
   border: 0;
   background: transparent;
   color: var(--texto-principal);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 800;
   white-space: nowrap;
+  scroll-snap-align: start;
   cursor: pointer;
 }
 
@@ -255,7 +264,15 @@
 }
 
 .auth-campo input,
-.auth-campo select {
+.auth-campo select,
+#aba-admin input[type="text"],
+#aba-admin input[type="search"],
+#aba-admin input[type="email"],
+#aba-admin input[type="password"],
+#aba-admin select,
+.cartao-corpo input[type="text"],
+.cartao-corpo input[type="search"],
+.cartao-corpo select {
   width: 100%;
   padding: 11px 12px;
   border-radius: 12px;
@@ -263,6 +280,23 @@
   background: var(--bg-fundo);
   color: var(--texto-principal);
   font-size: 0.92rem;
+  color-scheme: dark;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#aba-admin input::placeholder,
+.cartao-corpo input::placeholder {
+  color: var(--texto-secundario);
+  opacity: 0.8;
+}
+
+#aba-admin input:focus,
+#aba-admin select:focus,
+.cartao-corpo input:focus,
+.cartao-corpo select:focus {
+  border-color: var(--destaque);
+  box-shadow: 0 0 0 2px var(--glow-destaque);
 }
 
 .auth-senha-wrap {
@@ -522,10 +556,15 @@
   justify-content: space-between;
   gap: 10px;
   text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .tema-select-bar:hover {
   border-color: var(--destaque);
+}
+
+.tema-select-bar:active {
+  transform: scale(0.99);
 }
 
 .tema-seta {
@@ -569,40 +608,78 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--borda-suave);
-  background: var(--bg-elevado);
-  color: var(--texto-principal);
-  font-size: 0.86rem;
+  padding: 8px 4px;
+  border: none;
+  border-bottom: 1px solid var(--borda-suave);
+  border-radius: 0;
+  background: transparent;
+  color: var(--texto-secundario);
+  font-size: 0.74rem;
   font-weight: 800;
+  letter-spacing: 0.06em;
   cursor: pointer;
   text-align: left;
 }
 
 .config-sec-header:hover {
-  border-color: var(--destaque);
+  color: var(--destaque);
 }
 
 .config-check-linha {
   display: flex;
+  flex-direction: row-reverse;
   align-items: center;
-  gap: 10px;
-  padding: 12px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--bg-elevado);
   border: 1px solid var(--borda-suave);
   color: var(--texto-principal);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.config-check-linha:hover {
+  border-color: var(--destaque-borda);
 }
 
 .config-check-linha input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 42px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--borda-suave);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.config-check-linha input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
   width: 18px;
   height: 18px;
-  accent-color: var(--destaque);
-  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease;
+}
+
+.config-check-linha input[type="checkbox"]:checked {
+  background: var(--destaque);
+  border-color: var(--destaque);
+}
+
+.config-check-linha input[type="checkbox"]:checked::after {
+  transform: translateX(18px);
 }
 
 .config-linha {
@@ -610,8 +687,95 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--bg-elevado);
   border: 1px solid var(--borda-suave);
+}
+
+/* ===== 3 NOVOS TEMAS ===== */
+body[data-tema="preto"] {
+  --bg-fundo: #050505;
+  --bg-card: #111111;
+  --bg-elevado: #18181b;
+  --texto-principal: #f4f4f5;
+  --texto-secundario: #a1a1aa;
+  --borda-suave: rgba(255, 255, 255, 0.12);
+  --destaque: #e4e4e7;
+  --destaque-borda: rgba(255, 255, 255, 0.28);
+  --destaque-texto: #09090b;
+  --glow-destaque: rgba(228, 228, 231, 0.2);
+}
+
+body[data-tema="azul"] {
+  --bg-fundo: #040b16;
+  --bg-card: #0b1628;
+  --bg-elevado: #11223d;
+  --texto-principal: #e2e8f0;
+  --texto-secundario: #94a3b8;
+  --borda-suave: rgba(56, 189, 248, 0.22);
+  --destaque: #38bdf8;
+  --destaque-borda: rgba(56, 189, 248, 0.45);
+  --destaque-texto: #040b16;
+  --glow-destaque: rgba(56, 189, 248, 0.25);
+}
+
+body[data-tema="verde"] {
+  --bg-fundo: #04120d;
+  --bg-card: #091f17;
+  --bg-elevado: #0f2e23;
+  --texto-principal: #ecfdf5;
+  --texto-secundario: #86efac;
+  --borda-suave: rgba(52, 211, 153, 0.22);
+  --destaque: #34d399;
+  --destaque-borda: rgba(52, 211, 153, 0.45);
+  --destaque-texto: #04120d;
+  --glow-destaque: rgba(52, 211, 153, 0.25);
+}
+
+/* ===== BOTÃO "TROCAR ID" PREMIUM ===== */
+#btnTrocarBarbeariaVisitante,
+#btnTrocarBarbearia {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--destaque-borda);
+  background: var(--bg-elevado);
+  color: var(--destaque);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+#btnTrocarBarbeariaVisitante:hover,
+#btnTrocarBarbearia:hover {
+  border-color: var(--destaque);
+}
+
+#btnTrocarBarbeariaVisitante:active,
+#btnTrocarBarbearia:active {
+  transform: scale(0.96);
+}
+
+body[data-tema="verde"] #btnTrocarBarbeariaVisitante,
+body[data-tema="verde"] #btnTrocarBarbearia {
+  background: linear-gradient(135deg, rgba(229, 193, 88, 0.18), rgba(158, 115, 25, 0.12));
+  border-color: rgba(212, 175, 55, 0.55);
+  color: #f3e5ab;
+}
+
+/* ===== POLIMENTO FINAL MOBILE (BOTÃO ⋮) ===== */
+[data-toggle-menu-barb],
+[data-toggle-menu-conta] {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }

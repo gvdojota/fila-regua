@@ -1,16 +1,30 @@
-.rodape-app {
+/* ===== BARRA DE NAVEGAÇÃO FIXA EMBAIXO (CHECK-IN / FILA) ===== */
+.rodape-app,
+#rodapeApp {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 90;
-  background: var(--bg-card);
-  border-top: 1px solid var(--destaque-borda);
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  width: 100%;
+  z-index: 60;
+  background-color: var(--bg-card, #0f172a);
+  border-top: 1.5px solid var(--destaque-borda, rgba(16, 185, 129, 0.45));
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+  transition: transform 0.22s ease, opacity 0.2s ease;
+  will-change: transform;
+}
+
+#rodapeApp.nr-rodape-oculto,
+.rodape-app.nr-rodape-oculto {
+  transform: translateY(calc(100% + 12px));
+  opacity: 0.95;
+  pointer-events: none;
 }
 
 .rodape-nav {
-  max-width: 1120px;
+  max-width: 720px;
   margin: 0 auto;
   display: flex;
   gap: 8px;
@@ -20,9 +34,9 @@
   flex: 1 1 0;
   min-height: 54px;
   border-radius: 14px;
-  border: 1px solid var(--destaque-borda);
-  background: var(--bg-elevado);
-  color: var(--texto-principal);
+  border: 1px solid var(--destaque-borda, rgba(16, 185, 129, 0.45));
+  background-color: var(--bg-elevado, #0b1222);
+  color: var(--texto-principal, #f8fafc);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -34,7 +48,15 @@
 }
 
 .rodape-btn.ativo {
-  background: var(--destaque);
-  color: var(--destaque-texto);
-  border-color: var(--destaque);
+  background-color: var(--destaque, #10b981);
+  color: var(--destaque-texto, #052e1e);
+  border-color: var(--destaque, #10b981);
+}
+
+#rodapeApp .nr-dev-footer,
+.rodape-app .nr-dev-footer {
+  position: static !important;
+  transform: none !important;
+  margin-top: 10px;
+  box-shadow: none;
 }

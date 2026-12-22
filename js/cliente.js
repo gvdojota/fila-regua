@@ -35,8 +35,13 @@
   }
 
   function salvarFila(lista) {
-    salvarJson(CHAVE_FILA, lista);
-    document.dispatchEvent(new CustomEvent(EVENTO_FILA, { detail: { fila: lista } }));
+    const segura = (Array.isArray(lista) ? lista : []).map((item) =>
+      window.NaReguaFilaEventos?.garantirTicketId
+        ? window.NaReguaFilaEventos.garantirTicketId(item)
+        : item
+    );
+    salvarJson(CHAVE_FILA, segura);
+    document.dispatchEvent(new CustomEvent(EVENTO_FILA, { detail: { fila: segura } }));
   }
 
   function obterBarbeariaSelecionada() {
@@ -59,7 +64,7 @@
     const porBarb = salvo?.porBarbeiro && barbeiroId ? salvo.porBarbeiro[barbeiroId] : null;
 
     const chave = String(
-      pixModulo?.chave || porBarb?.chave || salvo?.chave || 'naregua@barbearia.com.br'
+      pixModulo?.chave || porBarb?.chave || salvo?.chave || ''
     ).trim();
     const beneficiario = String(
       pixModulo?.recebedor || porBarb?.beneficiario || salvo?.beneficiario || 'Barbearia Na Régua'
@@ -110,16 +115,15 @@
 
   function obterBarbeiros() {
     const contas = window.NaReguaCorpo?.lerContas?.() || [];
-    const lista = contas
+    return contas
       .filter((c) => c && c.perfil === 'barbeiro')
       .map((c) => ({
-        id: String(c.barbeiroId || c.id || '').toLowerCase(),
+        id: String(c.barbeiroId || c.id || '').trim().toLowerCase(),
         nome: c.nome || c.usuario || 'Barbeiro',
         expiraEm: Number(c.expiraEm) || 0,
         suspensa: Boolean(c.suspensa) || (Number(c.expiraEm) > 0 && Date.now() >= Number(c.expiraEm))
       }))
       .filter((b) => b.id);
-    return lista.length ? lista : [{ id: 'barb-1', nome: 'Barbeiro 01', expiraEm: 0, suspensa: false }];
   }
 
   function formatarMoeda(v) {
@@ -150,164 +154,76 @@
     salvarFila(filtrada);
   }
 
-  function renderizarTelaVisitanteRapido(sec, barbeiros, sessao, alvoBarb) {
-    const barbPadrao = alvoBarb || barbeiros[0] || { id: 'barb-1', nome: 'Barbeiro 01' };
-    const filaCompleta = lerFila();
-    const filaBarbeiro = filaCompleta.filter((i) => (i.barbeiroId || 'barb-1') === barbPadrao.id);
-    const jaNaFila = filaCompleta.find(
-      (i) =>
-        (sessao?.id && i.clienteId === sessao.id) ||
-        (i.visitante &&
-          sessao?.nome &&
-          String(i.nome).trim().toLowerCase() === String(sessao.nome).trim().toLowerCase())
-    );
+  function renderizarCardPlanoCliente(sessao, barbeiroObj, aberta) {
+    if (!sessao?.nome || !window.NaReguaFinanceiro?.obterResumoCliente) return '';
+    window.NaReguaFinanceiro?.verificarAlertasVencimento?.(barbeiroObj.id, aberta);
 
-    sec.innerHTML = `
-      <article class="cartao-corpo">
+    const resumo = window.NaReguaFinanceiro.obterResumoCliente(barbeiroObj.id, sessao.nome, aberta);
+    if (!resumo) return '';
+
+    const txtDias =
+      resumo.vencimento.diasRestantes === 0
+        ? 'Vence HOJE'
+        : `Faltam ${resumo.vencimento.diasRestantes} dia(s)`;
+    const corBorda = resumo.emAlerta5Dias
+      ? 'rgba(248,113,113,0.75)'
+      : resumo.totalPendente > 0
+        ? 'rgba(250,204,21,0.55)'
+        : 'rgba(74,222,128,0.5)';
+
+    return `
+      <article class="cartao-corpo" style="border:1px solid ${corBorda};">
         <div class="cliente-topo-info">
-          <h2 style="margin:0;">Modo Visitante · Entrar na Fila</h2>
-          <button type="button" id="btnTrocarBarbeariaVisitante" class="btn-acao-sm btn-editar">Trocar ID (${barbPadrao.id})</button>
+          <h2 style="margin:0;">Minha Conta · <span style="text-transform:capitalize;">${resumo.tipo}</span></h2>
+          ${
+            resumo.emAlerta5Dias
+              ? `<span style="padding:3px 9px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(239,68,68,0.2);color:#f87171;">⏰ ${txtDias}</span>`
+              : resumo.totalPendente > 0
+                ? `<span style="padding:3px 9px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(250,204,21,0.18);color:#facc15;">Em aberto</span>`
+                : `<span style="padding:3px 9px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(22,163,74,0.2);color:#4ade80;">Em dia</span>`
+          }
         </div>
-        <p>Digite apenas o seu nome para entrar na fila rápido.</p>
-
+        <div style="margin-top:8px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:1.35rem;color:${resumo.totalPendente > 0 ? '#facc15' : '#4ade80'};">
+            ${resumo.totalPendente > 0 ? formatarMoeda(resumo.totalPendente) : 'Tudo pago!'}
+          </strong>
+          <small style="opacity:0.85;">${resumo.pendentes.length} corte(s) em aberto · Acerto: ${resumo.vencimento.label}</small>
+        </div>
         ${
-          jaNaFila
-            ? `
-          <div class="painel-item" style="margin-top:12px;">
-            <strong>Você já está na fila (${jaNaFila.barbeiroId || 'barb-1'})</strong>
-            <span>${jaNaFila.nome} · ${jaNaFila.servicoNome || 'Corte na régua'}</span>
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="btnVerFilaVisitante" class="btn-acao-sm btn-editar">Ver fila</button>
-              <button type="button" id="btnSairFilaVisitante" class="btn-acao-sm btn-remover">Sair da fila</button>
-            </div>
-          </div>
-        `
-            : `
-          <form id="formVisitanteNome" class="auth-form" style="margin-top:12px;">
-            <label class="auth-campo">
-              <span>Seu nome</span>
-              <input type="text" id="inputNomeVisitante" required placeholder="ex: Lucas" value="${sessao?.nome && sessao.nome !== 'Visitante' ? sessao.nome : ''}" />
-            </label>
-            <label class="auth-campo">
-              <span>Barbearia / Cadeira</span>
-              <select id="selectBarbVisitante">
-                ${barbeiros
-                  .map(
-                    (b) =>
-                      `<option value="${b.id}" ${b.id === barbPadrao.id ? 'selected' : ''}>${b.nome} (${b.id})${b.suspensa ? ' · Suspensa' : ''}</option>`
-                  )
-                  .join('')}
-              </select>
-            </label>
-            <div id="erroVisitanteFila" class="auth-erro"></div>
-            <button type="submit" class="auth-submit">Adicionar nome na fila</button>
-          </form>
-        `
+          resumo.totalPendente > 0
+            ? `<button type="button" id="btnCopiarPixPlanoCliente" class="btn-chamar" style="margin-top:10px;width:100%;">Copiar PIX para pagar</button>`
+            : ''
         }
       </article>
+    `;
+  }
 
+  function renderizarSemLojaAtiva(sec) {
+    sec.innerHTML = `
       <article class="cartao-corpo">
-        <h2>Fila atual (${filaBarbeiro.length})</h2>
-        <ul class="painel-lista">
-          ${
-            filaBarbeiro.length
-              ? filaBarbeiro
-                  .map(
-                    (item, i) => `
-                <li class="painel-item">
-                  <strong>#${i + 1} · ${item.nome}</strong>
-                  <span>${item.servicoNome || 'Corte na régua'} · ~${i * 30} min</span>
-                </li>
-              `
-                  )
-                  .join('')
-              : '<li class="painel-item"><span>Nenhum cliente na fila agora.</span></li>'
-          }
-        </ul>
+        <h2>Nenhuma loja ativa</h2>
+        <p>No momento não há nenhuma barbearia ativa para check-in ou fila.</p>
       </article>
     `;
-
-    document.getElementById('btnTrocarBarbeariaVisitante')?.addEventListener('click', () => {
-      window.NaReguaEscolhaId?.marcarExigir?.(true);
-      catalogoAtivo = 'checkin';
-      renderizarCliente();
-    });
-
-    document.getElementById('btnVerFilaVisitante')?.addEventListener('click', () => {
-      catalogoAtivo = 'fila';
-      renderizarCliente();
-    });
-
-    document.getElementById('btnSairFilaVisitante')?.addEventListener('click', () => {
-      removerDaFilaPorSessao(sessao);
-      renderizarCliente();
-    });
-
-    document.getElementById('formVisitanteNome')?.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const nome = String(document.getElementById('inputNomeVisitante')?.value || '').trim();
-      const barbId = String(document.getElementById('selectBarbVisitante')?.value || barbPadrao.id);
-      const erroEl = document.getElementById('erroVisitanteFila');
-      if (!nome) {
-        if (erroEl) erroEl.textContent = 'Digite seu nome para entrar na fila.';
-        return;
-      }
-
-      const barbObj = barbeiros.find((b) => b.id === barbId) || barbPadrao;
-      if (barbeiroEstaSuspenso(barbObj.id)) {
-        if (erroEl) erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Aguarde a renovação do admin.';
-        return;
-      }
-
-      const st = window.NaReguaCorpo?.obterStatusLoja?.(barbObj.id);
-      if (st && st.aberta === false) {
-        if (erroEl) erroEl.textContent = 'Esta barbearia está fechada no momento.';
-        return;
-      }
-
-      const clienteId = sessao?.id || `visitante-${Date.now()}`;
-      const servPadrao = obterServicos()[0] || SERVICOS_FALLBACK[0];
-
-      const atual = lerFila().filter((i) => i.clienteId !== clienteId);
-      atual.push({
-        clienteId,
-        nome,
-        usuario: 'visitante',
-        barbeiroId: barbObj.id,
-        barbeiroNome: barbObj.nome,
-        servicoId: servPadrao.id,
-        servicoNome: servPadrao.nome,
-        preco: servPadrao.preco,
-        minutos: servPadrao.minutos,
-        visitante: true,
-        entrouEm: Date.now()
-      });
-      salvarFila(atual);
-      salvarJson(CHAVE_BARBEARIA_ID, barbObj.id);
-
-      window.NaReguaCorpo?.enviarNotificacao?.({
-        destinoPerfil: 'barbeiro',
-        barbeiroId: barbObj.id,
-        titulo: 'Novo visitante na fila',
-        mensagem: `${nome} entrou na fila (${barbObj.id}).`
-      });
-
-      catalogoAtivo = 'fila';
-      window.NaReguaRodape?.ativarAba?.('aba-cliente', { catalogo: 'fila' });
-      renderizarCliente();
-    });
   }
 
   function renderizarCheckin(sec, sessao, barbeiroObj, aberta, suspensa, registroAtual, SERVICOS) {
     const pix = obterPixLoja(barbeiroObj.id);
     const qrSrc = pix.qrUrl || '';
     const bloqueada = suspensa || !aberta;
+    const cardPlanoHtml = renderizarCardPlanoCliente(sessao, barbeiroObj, aberta);
 
     sec.innerHTML = `
+      ${cardPlanoHtml}
+
       <article class="cartao-corpo">
         <div class="cliente-topo-info">
           <h2 style="margin:0;">Check-in · ${barbeiroObj.nome}</h2>
-          <button type="button" id="btnTrocarBarbearia" class="btn-acao-sm btn-editar">Trocar ID (${barbeiroObj.id})</button>
+          <button type="button" id="btnTrocarBarbearia" data-acao="trocar-id" aria-label="Trocar barbearia">
+            <span>📍</span>
+            <span>Trocar barbearia</span>
+            <span>⇄</span>
+          </button>
         </div>
         <p style="margin-top:6px;">
           ${
@@ -380,18 +296,35 @@
       window.NaReguaPix?.construirUrlBarbearia?.(barbeiroObj.id) || window.location.href;
     const payloadQr =
       pix.payload ||
-      window.NaReguaPix?.montarPayloadPix?.({
-        chave: pix.chave || barbeiroObj.id,
-        nome: pix.beneficiario || barbeiroObj.nome,
-        cidade: pix.cidade || 'Nova Iguacu',
-        valor: pix.valor || ''
-      }) ||
+      (pix.chave
+        ? window.NaReguaPix?.montarPayloadPix?.({
+            chave: pix.chave,
+            nome: pix.beneficiario || barbeiroObj.nome,
+            cidade: pix.cidade || 'Nova Iguacu',
+            valor: pix.valor || ''
+          })
+        : '') ||
       urlLoja;
 
     const canvasQr = document.getElementById('canvasQrClienteCheckin');
     if (canvasQr && window.NaReguaPix?.desenharQrCanvas) {
       window.NaReguaPix.desenharQrCanvas(canvasQr, payloadQr);
     }
+
+    document.getElementById('btnCopiarPixPlanoCliente')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnCopiarPixPlanoCliente');
+      const textoCopiar = payloadQr || pix.chave;
+      if (!textoCopiar) return;
+      try {
+        await navigator.clipboard.writeText(textoCopiar);
+        if (btn) btn.textContent = 'PIX copiado!';
+      } catch (_) {
+        if (btn) btn.textContent = 'Copie abaixo';
+      }
+      setTimeout(() => {
+        if (btn) btn.textContent = 'Copiar PIX para pagar';
+      }, 2000);
+    });
 
     document.getElementById('btnCopiarLinkLoja')?.addEventListener('click', async () => {
       const btn = document.getElementById('btnCopiarLinkLoja');
@@ -413,14 +346,19 @@
     });
 
     document.getElementById('btnTrocarBarbearia')?.addEventListener('click', () => {
-      window.NaReguaEscolhaId?.marcarExigir?.(true);
-      catalogoAtivo = 'checkin';
-      renderizarCliente();
+      if (window.NaReguaEscolhaId?.abrirTelaTroca) {
+        window.NaReguaEscolhaId.abrirTelaTroca();
+      } else {
+        window.NaReguaEscolhaId?.marcarExigir?.(true);
+        catalogoAtivo = 'checkin';
+        renderizarCliente();
+      }
     });
 
     document.getElementById('btnCopiarPix')?.addEventListener('click', async () => {
       const btn = document.getElementById('btnCopiarPix');
       const textoCopiar = payloadQr || pix.chave;
+      if (!textoCopiar) return;
       try {
         await navigator.clipboard.writeText(textoCopiar);
         if (btn) btn.textContent = 'PIX copiado!';
@@ -509,7 +447,7 @@
       <article class="cartao-corpo">
         <div class="cliente-topo-info">
           <h2 style="margin:0;">Atendimento Atual</h2>
-          <span class="subfiltro-chip ativo">${barbeiroObj.id}</span>
+          <span class="subfiltro-chip ativo">${barbeiroObj.nome}</span>
         </div>
 
         <div class="destaque-cadeira">
@@ -589,6 +527,10 @@
     if (!sec || !sessao || sessao.perfil !== 'cliente') return;
 
     const barbeiros = obterBarbeiros();
+    if (!barbeiros.length) {
+      renderizarSemLojaAtiva(sec);
+      return;
+    }
 
     if (catalogoAtivo !== 'fila' && window.NaReguaEscolhaId?.renderizarNaSecao?.(sec)) {
       return;
@@ -597,8 +539,8 @@
     const idSalvo = obterBarbeariaSelecionada();
     const alvoBarb = barbeiros.find((b) => b.id === idSalvo) || barbeiros[0];
 
-    if (sessao.visitante && catalogoAtivo !== 'fila') {
-      renderizarTelaVisitanteRapido(sec, barbeiros, sessao, alvoBarb);
+    if (sessao.visitante && catalogoAtivo !== 'fila' && window.NaReguaVisitante?.renderizar) {
+      window.NaReguaVisitante.renderizar(sec, barbeiros, sessao, alvoBarb);
       return;
     }
 
@@ -608,7 +550,9 @@
     const suspensa = barbeiroEstaSuspenso(alvoBarb.id);
 
     const filaCompleta = lerFila();
-    const filaBarbeiro = filaCompleta.filter((i) => (i.barbeiroId || 'barb-1') === alvoBarb.id);
+    const filaBarbeiro = filaCompleta.filter(
+      (i) => String(i.barbeiroId || '').trim().toLowerCase() === alvoBarb.id
+    );
     const registroAtual =
       filaBarbeiro.find(
         (i) =>

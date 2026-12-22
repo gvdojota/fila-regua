@@ -1,0 +1,20 @@
+{
+  "name": "Na Régua · Fila inteligente",
+  "short_name": "Na Régua",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#061410",
+  "theme_color": "#061410",
+  "icons": [
+    {
+      "src": "./img/logo.jpeg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "./img/logo.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

@@ -44,31 +44,39 @@
     );
   }
 
+  function obterBarbeirosCadastrados() {
+    const contas = window.NaReguaCorpo?.lerContas?.() || [];
+    return contas
+      .filter((c) => c && c.perfil === 'barbeiro')
+      .map((c) => ({
+        id: String(c.barbeiroId || c.id || '').trim().toLowerCase(),
+        nome: c.nome || c.usuario || '',
+        usuario: String(c.usuario || '').trim().toLowerCase(),
+        aliases: Array.isArray(c.aliases)
+          ? c.aliases.map((a) => String(a).trim().toLowerCase())
+          : []
+      }))
+      .filter((b) => b.id);
+  }
+
   function resolverBarbeiroPorParam(valor) {
     const limpo = String(valor || '').trim().toLowerCase().replace(/^@+/, '');
     if (!limpo) return null;
 
-    const contas = window.NaReguaCorpo?.lerContas?.() || [];
-    const barbeiros = contas.filter((c) => c && c.perfil === 'barbeiro');
-
-    const match = barbeiros.find((c) => {
-      const id = String(c.barbeiroId || c.id || '').trim().toLowerCase();
-      const user = String(c.usuario || '').trim().toLowerCase();
-      const aliases = Array.isArray(c.aliases)
-        ? c.aliases.map((a) => String(a).trim().toLowerCase())
-        : [];
-      return id === limpo || user === limpo || aliases.includes(limpo);
-    });
+    const barbeiros = obterBarbeirosCadastrados();
+    const match = barbeiros.find(
+      (b) => b.id === limpo || b.usuario === limpo || b.aliases.includes(limpo)
+    );
 
     if (match) {
       return {
-        id: String(match.barbeiroId || match.id || limpo).trim().toLowerCase(),
-        nome: match.nome || match.usuario || limpo,
-        usuario: match.usuario || limpo
+        id: match.id,
+        nome: match.nome || match.usuario || match.id,
+        usuario: match.usuario || match.id
       };
     }
 
-    return { id: limpo, nome: limpo, usuario: limpo };
+    return null;
   }
 
   function normalizarId(idOrSessao) {
@@ -77,17 +85,21 @@
         idOrSessao.barbeiroId ||
         idOrSessao.id ||
         idOrSessao.usuario ||
-        'barb-1';
-      return resolverBarbeiroPorParam(id)?.id || 'barb-1';
+        '';
+      return resolverBarbeiroPorParam(id)?.id || String(id || '').trim().toLowerCase();
     }
-    const raw = String(idOrSessao || 'barb-1').trim().toLowerCase();
-    return resolverBarbeiroPorParam(raw)?.id || 'barb-1';
+    const raw = String(idOrSessao || '').trim().toLowerCase();
+    return resolverBarbeiroPorParam(raw)?.id || raw;
   }
 
   function construirUrlBarbearia(barbeiroId) {
     const idKey = normalizarId(barbeiroId);
     const url = new URL(window.location.href);
-    url.searchParams.set('id', idKey);
+    if (idKey) {
+      url.searchParams.set('id', idKey);
+    } else {
+      url.searchParams.delete('id');
+    }
     url.hash = '';
     return url.toString();
   }
@@ -343,8 +355,8 @@
   function obterDadosBarbeiro(sessaoOuId) {
     const mapa = lerMapaPix();
     const idKey = normalizarId(sessaoOuId || obterSessao());
-    const salvo = mapa[idKey] || {};
-    const infoBarb = resolverBarbeiroPorParam(idKey);
+    const salvo = (idKey && mapa[idKey]) || {};
+    const infoBarb = idKey ? resolverBarbeiroPorParam(idKey) : null;
     const sessao = typeof sessaoOuId === 'object' ? sessaoOuId : null;
     return {
       chave: salvo.chave || sessao?.pixChave || '',
@@ -442,7 +454,7 @@
   }
 
   function renderizarFormularioEm(container, idKey, tituloExtra) {
-    if (!container) return;
+    if (!container || !idKey) return;
     const dados = obterDadosBarbeiro(idKey);
     const urlPropia = construirUrlBarbearia(idKey);
     const payload = dados.chave ? montarPayloadPix(dados) : '';
@@ -566,33 +578,34 @@
   }
 
   function obterBarbeiroAtivoCliente() {
+    const barbeiros = obterBarbeirosCadastrados();
+    if (!barbeiros.length) return '';
+
     const sessao = obterSessao();
     const mapa = lerMapaPix();
 
     if (sessaoEhVisitante(sessao)) {
-      const comChave = Object.keys(mapa).find((k) =>
-        String(mapa[k]?.chave || '').trim()
-      );
-      return normalizarId(comChave || 'barb-1');
+      const comChave = barbeiros.find((b) => String(mapa[b.id]?.chave || '').trim());
+      return comChave?.id || barbeiros[0].id;
     }
 
-    const daUrl = lerIdDaUrl();
-    if (daUrl) return normalizarId(daUrl);
+    const daUrl = normalizarId(lerIdDaUrl());
+    if (daUrl && barbeiros.some((b) => b.id === daUrl)) return daUrl;
 
     try {
       const rawId = localStorage.getItem(CHAVE_BARBEARIA_ID);
-      if (rawId) return normalizarId(JSON.parse(rawId));
+      const salvo = rawId ? normalizarId(JSON.parse(rawId)) : '';
+      if (salvo && barbeiros.some((b) => b.id === salvo)) return salvo;
     } catch (_) {}
 
     try {
       const chaveFila = window.NaReguaConfig?.chaves?.fila || 'naregua_fila_v2';
       const fila = JSON.parse(localStorage.getItem(chaveFila) || '[]');
-      if (Array.isArray(fila) && fila[0]?.barbeiroId) {
-        return normalizarId(fila[0].barbeiroId);
-      }
+      const daFila = Array.isArray(fila) ? normalizarId(fila[0]?.barbeiroId) : '';
+      if (daFila && barbeiros.some((b) => b.id === daFila)) return daFila;
     } catch (_) {}
 
-    return 'barb-1';
+    return barbeiros[0].id;
   }
 
   function garantirSlotCliente() {
@@ -618,6 +631,11 @@
     if (!container) return;
     const visitante = sessaoEhVisitante(obterSessao());
     const idKey = normalizarId(barbeiroId || obterBarbeiroAtivoCliente());
+    if (!idKey) {
+      container.remove();
+      return;
+    }
+
     const pix = obterPix(idKey);
 
     if (!pix.chave || !pix.payload) {
@@ -629,7 +647,7 @@
         <div class="pix-topo-padrao">
           <div>
             <h3 style="margin:0;">PIX da Barbearia</h3>
-            <small class="fila-card-meta">ID: ${escapar(idKey)}</small>
+            <small class="fila-card-meta">${escapar(pix.recebedor)}</small>
           </div>
         </div>
         <p class="fila-card-meta">A chave PIX deste barbeiro ainda não foi cadastrada.</p>
@@ -641,7 +659,7 @@
       <div class="pix-topo-padrao">
         <div>
           <h3 style="margin:0;">PIX da Barbearia</h3>
-          <small class="fila-card-meta">${escapar(pix.recebedor)} · ID: ${escapar(idKey)}</small>
+          <small class="fila-card-meta">${escapar(pix.recebedor)}</small>
         </div>
         <div class="pix-acoes-topo">
           <button type="button" class="btn-acao-sm btn-editar btn-copiar-pix-cliente">Copiar PIX</button>
@@ -680,7 +698,8 @@
 
   function renderizarCardConfigBarbeiro(container, barbeiroId) {
     if (!container) return;
-    const idKey = normalizarId(barbeiroId || 'barb-1');
+    const idKey = normalizarId(barbeiroId);
+    if (!idKey) return;
     renderizarFormularioEm(
       container,
       idKey,
@@ -702,6 +721,7 @@
     if (!host || !gestaoEstaAtiva(host)) return;
 
     const idKey = normalizarId(sessao);
+    if (!idKey) return;
     renderizarFormularioEm(
       host,
       idKey,

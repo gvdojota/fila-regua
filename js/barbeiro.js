@@ -2,9 +2,18 @@
   const CHAVE_FILA = window.NaReguaConfig?.chaves?.fila || 'naregua_fila_v2';
   const EVENTO_FILA = window.NaReguaConfig?.eventoFila || 'naregua:fila-alterada';
   const CHAVE_HISTORICO = 'naregua_historico_barbeiro_v2';
-  const CHAVE_CATALOGO_BARB = 'naregua_catalogo_barbeiro_v2';
   const CHAVE_PROMOCOES_BARB = 'naregua_promocoes_barbeiro_v2';
+  const CHAVE_PROMO_CLIENTES = 'naregua_promocoes_clientes_v2';
   const CHAVE_BONUS_CORTES = 'naregua_bonus_cortes_v2';
+  const CHAVE_PAUSA_BARB = 'naregua_pausa_barbearia_v1';
+  const DIAS_VALIDADE = 30;
+  const MS_DIA = 24 * 60 * 60 * 1000;
+
+  const MOTIVOS_PAUSA_PADRAO = [
+    { id: 'almoco', rotulo: 'Almoço', texto: 'Pausa para almoço. Volto em breve!' },
+    { id: 'rapida', rotulo: 'Pausa rápida', texto: 'Volto em 10 minutinhos.' },
+    { id: 'material', rotulo: 'Organizando', texto: 'Organizando a bancada / material.' }
+  ];
 
   const CORTES_SERVICOS_PADRAO = [
     { id: 'corte-regua', nome: 'Corte na régua', valor: 30, minutos: 30, bonusTipo: 'pct', bonusValor: 0 },
@@ -14,19 +23,62 @@
     { id: 'corte-tinta-preta', nome: 'Corte + Tinta(Preta)', valor: 55, minutos: 45, bonusTipo: 'pct', bonusValor: 0 }
   ];
 
-  const SERVICOS_PADRAO = [
-    { id: 'corte-social', nome: 'Corte Social', preco: 30, minutos: 30 },
-    { id: 'barba', nome: 'Barba na Régua', preco: 20, minutos: 20 },
-    { id: 'combo', nome: 'Corte + Barba', preco: 45, minutos: 45 }
-  ];
-
   let catalogoAtivo = 'fila';
   let subabaFila = 'operacao';
-  let subabaRel = 'hoje';
-  let subabaGestao = 'historico';
+  let subabaRel = 'resumo';
+  let periodoRel = 'hoje';
+  let subabaGestao = 'barbearia';
+  let subabaPromo = 'cortes';
+  let listaResumoAberta = true;
   let listaServicosAberta = true;
+  let motivosPausaAberto = false;
   let formNovoCorteAberto = false;
   let indiceEditandoCorte = null;
+  let filtroPgtoHist = 'todos';
+  let travaAcao = false;
+
+  function injetarEstilosAnimacao() {
+    if (document.getElementById('nr-barbeiro-anim-css')) return;
+    const style = document.createElement('style');
+    style.id = 'nr-barbeiro-anim-css';
+    style.textContent = `
+      @keyframes nrFloat {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
+      }
+      @keyframes nrSnip {
+        0%, 100% { transform: rotate(-10deg) scale(1); }
+        50% { transform: rotate(12deg) scale(1.08); }
+      }
+      @keyframes nrPulseSoft {
+        0%, 100% { transform: scale(1); opacity: 0.92; }
+        50% { transform: scale(1.06); opacity: 1; }
+      }
+      .nr-cadeira-anim-livre {
+        display: inline-block;
+        font-size: 2.3rem;
+        line-height: 1;
+        margin-bottom: 6px;
+        animation: nrFloat 2.6s ease-in-out infinite;
+        filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35));
+      }
+      .nr-cadeira-anim-ocupada {
+        display: inline-block;
+        font-size: 2.3rem;
+        line-height: 1;
+        margin-bottom: 6px;
+        animation: nrSnip 1.1s ease-in-out infinite;
+        filter: drop-shadow(0 6px 14px rgba(74,222,128,0.28));
+      }
+      .nr-proximo-badge-anim {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        animation: nrPulseSoft 1.8s ease-in-out infinite;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   function lerJson(chave, fallback) {
     try {
@@ -43,14 +95,192 @@
     } catch (_) {}
   }
 
+  function normId(v) {
+    return String(v || 'barb-1').trim().toLowerCase() || 'barb-1';
+  }
+
+  function escaparHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function obterEstadoPausa(barbeiroId) {
+    const id = normId(barbeiroId);
+    const mapa = lerJson(CHAVE_PAUSA_BARB, {});
+    const salvo = mapa[id];
+    if (salvo && typeof salvo === 'object') {
+      return {
+        pausada: Boolean(salvo.pausada),
+        motivoPausa: String(salvo.motivoPausa || ''),
+        motivos: Array.isArray(salvo.motivos) && salvo.motivos.length
+          ? salvo.motivos
+          : MOTIVOS_PAUSA_PADRAO.map((m) => ({ ...m }))
+      };
+    }
+    return {
+      pausada: false,
+      motivoPausa: '',
+      motivos: MOTIVOS_PAUSA_PADRAO.map((m) => ({ ...m }))
+    };
+  }
+
+  function salvarEstadoPausa(barbeiroId, novoEstado) {
+    const id = normId(barbeiroId);
+    const mapa = lerJson(CHAVE_PAUSA_BARB, {});
+    const atual = obterEstadoPausa(id);
+    mapa[id] = { ...atual, ...novoEstado };
+    salvarJson(CHAVE_PAUSA_BARB, mapa);
+    document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
+  }
+
+  function sincronizarBadgeTopo(barbeiroId) {
+    const statusLoja = window.NaReguaCorpo?.obterStatusLoja?.(barbeiroId);
+    const aberta = statusLoja ? statusLoja.aberta !== false : true;
+    const pausaState = obterEstadoPausa(barbeiroId);
+
+    const badge = Array.from(
+      document.querySelectorAll('header span, header div, .status-loja, .badge-status, .nr-status-pill')
+    ).find((el) => {
+      if (el.children.length > 1) return false;
+      const t = (el.textContent || '').trim().toLowerCase();
+      return (
+        t === 'aberta' ||
+        t === 'fechada' ||
+        t === 'em pausa' ||
+        t.includes('aberta') ||
+        t.includes('fechada') ||
+        t.includes('em pausa')
+      );
+    });
+
+    if (!badge) return;
+
+    badge.classList.remove('aberta', 'fechada', 'pausa');
+
+    if (pausaState.pausada) {
+      badge.classList.add('pausa');
+      badge.textContent = '⏸ Em pausa';
+      badge.style.background = 'rgba(250, 204, 21, 0.18)';
+      badge.style.color = '#facc15';
+      badge.style.borderColor = 'rgba(250, 204, 21, 0.55)';
+    } else if (!aberta) {
+      badge.classList.add('fechada');
+      badge.textContent = '● Fechada';
+      badge.style.background = 'rgba(239, 68, 68, 0.2)';
+      badge.style.color = '#f87171';
+      badge.style.borderColor = 'rgba(248, 113, 113, 0.5)';
+    } else {
+      badge.classList.add('aberta');
+      badge.textContent = '● Aberta';
+      badge.style.background = '';
+      badge.style.color = '';
+      badge.style.borderColor = '';
+    }
+  }
+
+  function abrirModalPausa(barbeiroId) {
+    const st = obterEstadoPausa(barbeiroId);
+    let backdrop = document.getElementById('modalPausaBarbearia');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalPausaBarbearia';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
+    }
+
+    backdrop.innerHTML = `
+      <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Pausar barbearia">
+        <div class="modal-conta-topo">
+          <h2>⏸️ Pausar barbearia</h2>
+          <button type="button" id="btnFecharPausaX" class="btn-acao-sm btn-editar">✕</button>
+        </div>
+        <p style="margin:6px 0 12px;font-size:0.9rem;opacity:0.9;">
+          Escolha um motivo salvo em <strong>Gestão</strong> ou digite um na hora:
+        </p>
+        <div class="conta-acoes-stack" style="margin-bottom:12px;">
+          ${st.motivos
+            .map(
+              (m) => `
+            <button type="button" class="auth-aba" data-escolher-motivo="${escaparHtml(m.texto)}" style="text-align:left;padding:10px 12px;">
+              <strong>${escaparHtml(m.rotulo)}</strong><br/>
+              <small style="opacity:0.8;">${escaparHtml(m.texto)}</small>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+        <form id="formPausaRapidaModal" class="auth-form">
+          <label class="auth-campo">
+            <span>Ou digite outro motivo agora</span>
+            <input type="text" id="inputMotivoPausaModal" value="${escaparHtml(st.motivoPausa)}" placeholder="ex: Volto em 15 minutos" />
+          </label>
+          <div class="conta-linha-dupla">
+            <button type="submit" class="auth-submit">Confirmar pausa</button>
+            <button type="button" id="btnCancelarPausaModal" class="auth-aba">Cancelar</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    backdrop.classList.remove('oculto');
+    const fechar = () => backdrop.classList.add('oculto');
+
+    backdrop.querySelector('#btnFecharPausaX')?.addEventListener('click', fechar);
+    backdrop.querySelector('#btnCancelarPausaModal')?.addEventListener('click', fechar);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) fechar();
+    });
+
+    const aplicarPausa = (texto) => {
+      const msg = String(texto || '').trim() || 'Fila pausada temporariamente.';
+      salvarEstadoPausa(barbeiroId, { pausada: true, motivoPausa: msg });
+      window.NaReguaCabecalho?.renderizar?.();
+      window.NaReguaCorpo?.enviarNotificacao?.({
+        destinoPerfil: 'todos',
+        barbeiroId: normId(barbeiroId),
+        titulo: 'Barbearia em pausa',
+        mensagem: msg,
+        tipo: 'padrao'
+      });
+      fechar();
+      renderizarBarbeiro();
+    };
+
+    backdrop.querySelectorAll('[data-escolher-motivo]').forEach((btn) => {
+      btn.addEventListener('click', () => aplicarPausa(btn.dataset.escolherMotivo));
+    });
+
+    backdrop.querySelector('#formPausaRapidaModal')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      aplicarPausa(backdrop.querySelector('#inputMotivoPausaModal')?.value);
+    });
+  }
+
   function lerFila() {
     const lista = lerJson(CHAVE_FILA, []);
     return Array.isArray(lista) ? lista : [];
   }
 
   function salvarFila(lista) {
-    salvarJson(CHAVE_FILA, lista);
-    document.dispatchEvent(new CustomEvent(EVENTO_FILA, { detail: { fila: lista } }));
+    const segura = (Array.isArray(lista) ? lista : []).map((item) =>
+      window.NaReguaFilaEventos?.garantirTicketId
+        ? window.NaReguaFilaEventos.garantirTicketId(item)
+        : item
+    );
+    salvarJson(CHAVE_FILA, segura);
+    document.dispatchEvent(new CustomEvent(EVENTO_FILA, { detail: { fila: segura } }));
+  }
+
+  function bloquearCliqueDuplo(ms = 1200) {
+    if (travaAcao) return false;
+    travaAcao = true;
+    setTimeout(() => {
+      travaAcao = false;
+    }, ms);
+    return true;
   }
 
   function normalizarCorte(corte, fallbackIdx = 0) {
@@ -66,30 +296,35 @@
   }
 
   function obterServicosCortes(barbeiroId = 'barb-1') {
+    const id = normId(barbeiroId);
     const salvo = lerJson(CHAVE_BONUS_CORTES, null);
-    if (Array.isArray(salvo)) {
-      return salvo.map((c, i) => normalizarCorte(c, i));
+
+    if (salvo && !Array.isArray(salvo) && typeof salvo === 'object') {
+      const listaBarb = salvo[id];
+      if (Array.isArray(listaBarb)) return listaBarb.map((c, i) => normalizarCorte(c, i));
+      const padraoBarb = CORTES_SERVICOS_PADRAO.map((c) => ({ ...c }));
+      salvo[id] = padraoBarb;
+      salvarJson(CHAVE_BONUS_CORTES, salvo);
+      return padraoBarb;
     }
-    if (salvo && typeof salvo === 'object') {
-      const listaBarb = salvo[barbeiroId] || salvo['barb-1'];
-      if (Array.isArray(listaBarb)) {
-        return listaBarb.map((c, i) => normalizarCorte(c, i));
-      }
-    }
-    const inicial = CORTES_SERVICOS_PADRAO.map((c) => ({ ...c }));
-    salvarJson(CHAVE_BONUS_CORTES, inicial);
-    return inicial;
+
+    const base = Array.isArray(salvo)
+      ? salvo.map((c, i) => normalizarCorte(c, i))
+      : CORTES_SERVICOS_PADRAO.map((c) => ({ ...c }));
+
+    const mapa = { [id]: base };
+    salvarJson(CHAVE_BONUS_CORTES, mapa);
+    return base;
   }
 
   function salvarServicosCortes(lista, barbeiroId = 'barb-1') {
+    const id = normId(barbeiroId);
     const normalizada = (Array.isArray(lista) ? lista : []).map((c, i) => normalizarCorte(c, i));
     const salvo = lerJson(CHAVE_BONUS_CORTES, null);
-    if (salvo && !Array.isArray(salvo) && typeof salvo === 'object') {
-      salvo[barbeiroId] = normalizada;
-      salvarJson(CHAVE_BONUS_CORTES, salvo);
-    } else {
-      salvarJson(CHAVE_BONUS_CORTES, normalizada);
-    }
+    const mapa =
+      salvo && !Array.isArray(salvo) && typeof salvo === 'object' ? { ...salvo } : {};
+    mapa[id] = normalizada;
+    salvarJson(CHAVE_BONUS_CORTES, mapa);
     document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
   }
 
@@ -97,41 +332,49 @@
     const base = Math.max(0, Number(corte.valor || 0));
     const bonus = Number(corte.bonusValor || 0);
     if (!bonus) return base;
-    if (corte.bonusTipo === 'fixo') {
-      return Math.max(0, base + bonus);
-    }
+    if (corte.bonusTipo === 'fixo') return Math.max(0, base + bonus);
     const pct = Math.min(90, Math.max(-90, bonus));
     return Math.max(0, base * (1 + pct / 100));
   }
 
-  function obterCatalogoBarbeiro(barbeiroId) {
-    const mapa = lerJson(CHAVE_CATALOGO_BARB, {});
-    const itens = mapa[barbeiroId];
-    return Array.isArray(itens) && itens.length ? itens : SERVICOS_PADRAO.map((s) => ({ ...s }));
-  }
-
-  function salvarCatalogoBarbeiro(barbeiroId, itens) {
-    const mapa = lerJson(CHAVE_CATALOGO_BARB, {});
-    mapa[barbeiroId] = itens;
-    salvarJson(CHAVE_CATALOGO_BARB, mapa);
-  }
-
   function obterPromocoesBarbeiro(barbeiroId) {
     const mapa = lerJson(CHAVE_PROMOCOES_BARB, {});
-    const itens = mapa[barbeiroId];
+    const itens = mapa[normId(barbeiroId)];
     return Array.isArray(itens) ? itens : [];
   }
 
   function salvarPromocoesBarbeiro(barbeiroId, itens) {
     const mapa = lerJson(CHAVE_PROMOCOES_BARB, {});
-    mapa[barbeiroId] = itens;
+    mapa[normId(barbeiroId)] = itens;
     salvarJson(CHAVE_PROMOCOES_BARB, mapa);
   }
 
-  function calcularPrecoPromocional(precoBase, promocoes, servicoId, servicoNome) {
+  function obterPromocoesClientes(barbeiroId) {
+    const mapa = lerJson(CHAVE_PROMO_CLIENTES, {});
+    const itens = mapa[normId(barbeiroId)];
+    return Array.isArray(itens) ? itens : [];
+  }
+
+  function salvarPromocoesClientes(barbeiroId, itens) {
+    const mapa = lerJson(CHAVE_PROMO_CLIENTES, {});
+    mapa[normId(barbeiroId)] = itens;
+    salvarJson(CHAVE_PROMO_CLIENTES, mapa);
+  }
+
+  function calcularPrecoPromocional(precoBase, promocoes, servicoId, servicoNome, clienteNome = '', promosCliente = []) {
     const base = Number(precoBase || 30);
     const idNorm = String(servicoId || '').toLowerCase();
     const nomeNorm = String(servicoNome || '').toLowerCase();
+    const cliNorm = String(clienteNome || '').trim().toLowerCase();
+
+    const promoCli = cliNorm
+      ? promosCliente.find((p) => String(p.cliente || '').trim().toLowerCase() === cliNorm)
+      : null;
+
+    if (promoCli) {
+      const pct = Math.min(90, Math.max(1, Number(promoCli.descontoPct || 0)));
+      return { preco: Math.max(0, base * (1 - pct / 100)), descontoPct: pct, promoTitulo: promoCli.motivo || 'Desconto VIP' };
+    }
 
     const promo = promocoes.find((p) => {
       const alvo = String(p.alvo || '').toLowerCase();
@@ -147,14 +390,27 @@
     });
 
     if (!promo) return { preco: base, descontoPct: 0, promoTitulo: null };
-
     const pct = Math.min(90, Math.max(1, Number(promo.descontoPct || 0)));
-    const precoFinal = Math.max(0, base * (1 - pct / 100));
-    return { preco: precoFinal, descontoPct: pct, promoTitulo: promo.titulo };
+    return { preco: Math.max(0, base * (1 - pct / 100)), descontoPct: pct, promoTitulo: promo.titulo };
   }
 
   function formatarMoeda(v) {
     return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
+  function obterInfoPlanoBarbeiro(barbeiroId) {
+    const contas = window.NaReguaCorpo?.lerContas?.() || [];
+    const conta = contas.find(
+      (c) => c && c.perfil === 'barbeiro' && normId(c.barbeiroId || c.id) === normId(barbeiroId)
+    );
+    const agora = Date.now();
+    const expiraEm = Number(conta?.expiraEm) || agora + DIAS_VALIDADE * MS_DIA;
+    const diasRestantes = Math.max(0, Math.ceil((expiraEm - agora) / MS_DIA));
+    return {
+      diasRestantes,
+      vencimento: new Date(expiraEm).toLocaleDateString('pt-BR'),
+      suspensa: diasRestantes <= 0
+    };
   }
 
   function statusPagamentoEfetivo(item, lojaAberta) {
@@ -170,31 +426,18 @@
 
   function estiloStatus(status) {
     if (status === 'pago') {
-      return {
-        label: 'Pago',
-        bg: 'rgba(22, 163, 74, 0.18)',
-        color: '#4ade80',
-        border: 'rgba(74, 222, 128, 0.45)'
-      };
+      return { label: 'Pago', bg: 'rgba(22, 163, 74, 0.18)', color: '#4ade80', border: 'rgba(74, 222, 128, 0.45)' };
     }
     if (status === 'nao_pago') {
-      return {
-        label: 'Não pago',
-        bg: 'rgba(239, 68, 68, 0.18)',
-        color: '#f87171',
-        border: 'rgba(248, 113, 113, 0.45)'
-      };
+      return { label: 'Não pago', bg: 'rgba(239, 68, 68, 0.18)', color: '#f87171', border: 'rgba(248, 113, 113, 0.45)' };
     }
-    return {
-      label: 'Pendente',
-      bg: 'rgba(250, 204, 21, 0.16)',
-      color: '#facc15',
-      border: 'rgba(250, 204, 21, 0.45)'
-    };
+    return { label: 'Pendente', bg: 'rgba(250, 204, 21, 0.16)', color: '#facc15', border: 'rgba(250, 204, 21, 0.45)' };
   }
 
-  function chamarOuConcluir(barbeiroId, filaCompleta, promocoes) {
-    const idx = filaCompleta.findIndex((i) => (i.barbeiroId || 'barb-1') === barbeiroId);
+  function registrarConclusao(barbeiroId, promocoes, promosCliente, statusPagamento) {
+    const id = normId(barbeiroId);
+    const filaCompleta = lerFila();
+    const idx = filaCompleta.findIndex((i) => normId(i.barbeiroId) === id);
     if (idx === -1) return;
 
     const lista = [...filaCompleta];
@@ -205,191 +448,114 @@
       removido.preco || 30,
       promocoes,
       removido.servicoId,
-      removido.servicoNome
+      removido.servicoNome,
+      removido.nome,
+      promosCliente
     );
+
+    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(id, removido.nome);
 
     const hist = lerJson(CHAVE_HISTORICO, []);
     hist.unshift({
       id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      barbeiroId,
+      barbeiroId: id,
       clienteId: removido.clienteId,
       clienteNome: removido.nome,
-      servicoNome: removido.servicoNome || 'Corte Social',
+      servicoNome: removido.servicoNome || 'Corte na régua',
       preco: calc.preco,
       descontoPct: calc.descontoPct,
+      tipoPlano: planoCli ? planoCli.tipo : 'avulso',
       concluidoEm: Date.now(),
-      statusPagamento: 'pendente'
+      statusPagamento: statusPagamento || 'pendente'
     });
-    salvarJson(CHAVE_HISTORICO, hist.slice(0, 80));
+    salvarJson(CHAVE_HISTORICO, hist.slice(0, 300));
+    renderizarBarbeiro();
+  }
 
-    window.NaReguaCorpo?.enviarNotificacao?.({
-      destinoPerfil: 'cliente',
-      destinoUsuario: removido.usuario || null,
-      barbeiroId,
-      titulo: 'Atendimento concluído',
-      mensagem: `${removido.nome}, seu atendimento com ${barbeiroId} foi finalizado.`
-    });
-
-    const proximo = lista.find((i) => (i.barbeiroId || 'barb-1') === barbeiroId);
-    if (proximo) {
-      window.NaReguaCorpo?.enviarNotificacao?.({
-        destinoPerfil: 'cliente',
-        destinoUsuario: proximo.usuario || null,
-        barbeiroId,
-        titulo: '✂️ É a sua vez!',
-        mensagem: `${proximo.nome}, você é o próximo da fila na Na Régua.`,
-        tipo: 'fila'
-      });
+  function abrirModalFinalizarAtendimento(barbeiroId, clienteAtual, promocoes, promosCliente) {
+    if (!clienteAtual) return;
+    let backdrop = document.getElementById('modalFinalizarCorteBarb');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalFinalizarCorteBarb';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
     }
-  }
 
-  function renderizarRelatorio(historico, barbeiroId) {
-    const cfgApp = window.NaReguaCorpo?.obterConfigApp?.() || {};
-    const agora = Date.now();
-    const dias = subabaRel === 'mensal' ? 30 : subabaRel === '7d' ? 7 : 1;
-    const corteMs = agora - dias * 24 * 60 * 60 * 1000;
+    const calc = calcularPrecoPromocional(
+      clienteAtual.preco || 30,
+      promocoes,
+      clienteAtual.servicoId,
+      clienteAtual.servicoNome,
+      clienteAtual.nome,
+      promosCliente
+    );
+    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, clienteAtual.nome);
 
-    const filtrados = historico.filter((h) => {
-      if (h.barbeiroId !== barbeiroId) return false;
-      const ts = Number(h.concluidoEm || 0);
-      if (!ts) return false;
-      return subabaRel === 'hoje'
-        ? new Date(ts).toDateString() === new Date(agora).toDateString()
-        : ts >= corteMs;
+    backdrop.innerHTML = `
+      <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Finalizar atendimento">
+        <div class="modal-conta-topo">
+          <h2>Finalizar atendimento</h2>
+          <button type="button" id="btnFecharFinCorteX" class="btn-acao-sm btn-editar">✕</button>
+        </div>
+        <p style="margin:6px 0 14px;color:var(--texto-secundario);font-size:0.9rem;">
+          Cliente: <strong>${escaparHtml(clienteAtual.nome)}</strong>${
+            planoCli ? ` <span style="padding:2px 7px;border-radius:999px;font-size:0.72rem;background:rgba(250,204,21,0.18);color:#facc15;text-transform:capitalize;">${escaparHtml(planoCli.tipo)}</span>` : ''
+          }<br/>
+          Serviço: ${escaparHtml(clienteAtual.servicoNome || 'Corte na régua')} · <strong>${formatarMoeda(calc.preco)}</strong>${
+            calc.descontoPct ? ` <span style="color:#4ade80;">(${calc.descontoPct}% OFF)</span>` : ''
+          }
+        </p>
+        <div class="conta-acoes-stack">
+          <button type="button" class="auth-submit" data-fin-status="pago" style="background:rgba(22,163,74,0.22);color:#4ade80;border:1px solid rgba(74,222,128,0.55);">
+            🟢 Pago no dia
+          </button>
+          <button type="button" class="auth-submit" data-fin-status="pendente" style="background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.55);">
+            🟡 ${planoCli ? 'Lançar no plano (em aberto)' : 'Pendente (combinou pagar depois)'}
+          </button>
+          <button type="button" class="auth-submit" data-fin-status="nao_pago" style="background:rgba(239,68,68,0.2);color:#f87171;border:1px solid rgba(248,113,113,0.55);">
+            🔴 Não pago
+          </button>
+          <button type="button" id="btnCancelarFinCorte" class="auth-aba">Cancelar</button>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('oculto');
+    const fechar = () => backdrop.classList.add('oculto');
+    backdrop.querySelector('#btnFecharFinCorteX')?.addEventListener('click', fechar);
+    backdrop.querySelector('#btnCancelarFinCorte')?.addEventListener('click', fechar);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) fechar();
     });
 
-    const cortes = filtrados.length;
-    const faturado = filtrados.reduce((acc, item) => acc + Number(item.preco || 30), 0);
-    const ticket = cortes ? faturado / cortes : 0;
-
-    const semanaInicio = agora - 7 * 24 * 60 * 60 * 1000;
-    const semanaItens = historico.filter(
-      (h) => h.barbeiroId === barbeiroId && Number(h.concluidoEm || 0) >= semanaInicio
-    );
-
-    return `
-      <div class="subabas-barra">
-        <button type="button" class="subaba-btn ${subabaRel === 'hoje' ? 'ativa' : ''}" data-rel="hoje">Hoje</button>
-        <button type="button" class="subaba-btn ${subabaRel === '7d' ? 'ativa' : ''}" data-rel="7d">7 dias</button>
-        <button type="button" class="subaba-btn ${subabaRel === 'mensal' ? 'ativa' : ''}" data-rel="mensal">Mensal</button>
-      </div>
-
-      <article class="cartao-corpo">
-        <h2>Relatório · ${barbeiroId}</h2>
-        <p>Cortes: <strong>${cortes}</strong> · Faturado: <strong>${formatarMoeda(faturado)}</strong> · Ticket médio: <strong>${formatarMoeda(ticket)}</strong></p>
-        ${
-          cfgApp.historicoSemanaRelatorio !== false
-            ? `
-          <ul class="painel-lista">
-            ${
-              semanaItens.length
-                ? semanaItens
-                    .slice(0, 8)
-                    .map((h) => `<li class="painel-item"><strong>${h.clienteNome}</strong><span>${h.servicoNome} · ${formatarMoeda(h.preco)}</span></li>`)
-                    .join('')
-                : '<li class="painel-item"><span>Sem atendimentos nos últimos 7 dias.</span></li>'
-            }
-          </ul>
-        `
-            : ''
-        }
-      </article>
-    `;
+    backdrop.querySelectorAll('[data-fin-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = btn.dataset.finStatus || 'pendente';
+        fechar();
+        registrarConclusao(barbeiroId, promocoes, promosCliente, st);
+      });
+    });
   }
 
-  function renderizarGestao(barbeiroId, histBarbeiro, promocoes, aberta) {
-    return `
-      <div class="subabas-barra">
-        <button type="button" class="subaba-btn ${subabaGestao === 'historico' ? 'ativa' : ''}" data-ges="historico">Histórico (${histBarbeiro.length})</button>
-        <button type="button" class="subaba-btn ${subabaGestao === 'promocoes' ? 'ativa' : ''}" data-ges="promocoes">Promoções (${promocoes.length})</button>
-      </div>
+  function renderizarBannerValidade(plano) {
+    if (!plano || (!plano.suspensa && plano.diasRestantes > 5)) return '';
+    const corBorda = plano.suspensa ? 'rgba(248,113,113,0.75)' : 'rgba(250,204,21,0.6)';
+    const corTexto = plano.suspensa ? '#f87171' : '#facc15';
+    const titulo = plano.suspensa
+      ? 'Plano vencido — fila bloqueada para novos clientes'
+      : `Atenção: o seu plano vence em ${plano.diasRestantes} dia(s)`;
 
-      ${
-        subabaGestao === 'promocoes'
-          ? `
-        <article class="cartao-corpo">
-          <h2>Promoções em cortes</h2>
-          <p>Crie descontos para aplicar nos serviços e atendimentos de ${barbeiroId}.</p>
-          <form id="formAddPromoBarb" class="auth-form" style="margin-top:12px;">
-            <label class="auth-campo">
-              <span>Nome da promoção</span>
-              <input type="text" id="promoTituloBarb" required placeholder="ex: Corte na régua sexta" />
-            </label>
-            <label class="auth-campo">
-              <span>Alvo</span>
-              <select id="promoAlvoBarb">
-                <option value="cortes">Cortes e combos</option>
-                <option value="combo">Apenas Corte + Barba</option>
-                <option value="barba">Apenas Barba</option>
-                <option value="todos">Todos os serviços</option>
-              </select>
-            </label>
-            <label class="auth-campo">
-              <span>Desconto (%)</span>
-              <input type="number" id="promoPctBarb" min="1" max="90" value="15" required />
-            </label>
-            <button type="submit" class="auth-submit">Salvar promoção</button>
-          </form>
-          <ul class="painel-lista">
-            ${
-              promocoes.length
-                ? promocoes
-                    .map(
-                      (p) => `
-                  <li class="painel-item">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                      <strong>${p.titulo}</strong>
-                      <button type="button" class="btn-acao-sm btn-remover" data-rm-promo="${p.id}">Remover</button>
-                    </div>
-                    <span>${p.descontoPct}% OFF · Alvo: ${p.alvo}</span>
-                  </li>
-                `
-                    )
-                    .join('')
-                : '<li class="painel-item"><span>Nenhuma promoção ativa.</span></li>'
-            }
-          </ul>
-        </article>
-      `
-          : `
-        <article class="cartao-corpo">
-          <h2>Histórico de atendimentos</h2>
-          <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago (pendentes viram Não pago ao fechar a loja).</p>
-          <ul class="painel-lista">
-            ${
-              histBarbeiro.length
-                ? histBarbeiro
-                    .slice(0, 20)
-                    .map((h, idx) => {
-                      const stKey = statusPagamentoEfetivo(h, aberta);
-                      const st = estiloStatus(stKey);
-                      const hId = h.id || `idx-${idx}`;
-                      return `
-                  <li class="painel-item" style="border-color:${st.border};">
-                    <div class="painel-item-topo">
-                      <span>${h.concluidoEm ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span>
-                      <span style="padding:3px 9px;border-radius:999px;font-weight:800;font-size:0.74rem;background:${st.bg};color:${st.color};border:1px solid ${st.border};">
-                        ${st.label}
-                      </span>
-                    </div>
-                    <strong>${h.clienteNome}</strong>
-                    <span>${h.servicoNome} · ${formatarMoeda(h.preco)}${h.descontoPct ? ` (${h.descontoPct}% OFF)` : ''}</span>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-                      <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pago" style="background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.45);">Pago</button>
-                      <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pendente" style="background:rgba(250,204,21,0.16);color:#facc15;border:1px solid rgba(250,204,21,0.45);">Pendente</button>
-                      <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="nao_pago" style="background:rgba(239,68,68,0.18);color:#f87171;border:1px solid rgba(248,113,113,0.45);">Não pago</button>
-                    </div>
-                  </li>
-                `;
-                    })
-                    .join('')
-                : '<li class="painel-item"><span>Nenhum atendimento concluído ainda.</span></li>'
-            }
-          </ul>
-        </article>
-      `
-      }
-      <div id="slot-pix-gestao" style="margin-top:12px;"></div>
+    return `
+      <article class="cartao-corpo" style="border-color:${corBorda};padding:12px 14px;">
+        <div class="painel-topo" style="flex-wrap:wrap;">
+          <div>
+            <strong style="color:${corTexto};display:block;">${titulo}</strong>
+            <small style="opacity:0.85;">Vencimento: ${plano.vencimento}</small>
+          </div>
+          <button type="button" id="btnIrPlanoGestao" class="btn-acao-sm btn-editar">Ver plano</button>
+        </div>
+      </article>
     `;
   }
 
@@ -409,8 +575,8 @@
         ${
           formNovoCorteAberto
             ? `
-          <form id="formNovoCorteBarb" class="auth-form" style="margin-top:12px;padding:12px;border-radius:12px;border:1px solid var(--borda-cartao,rgba(255,255,255,0.12));background:rgba(255,255,255,0.02);">
-            <strong style="font-size:0.95rem;">Criar corte da barbearia (${barbeiroId})</strong>
+          <form id="formNovoCorteBarb" class="auth-form" style="margin-top:12px;padding:12px;border-radius:12px;border:1px solid var(--borda-suave);background:rgba(255,255,255,0.02);">
+            <strong style="font-size:0.95rem;">Criar corte da barbearia (${escaparHtml(barbeiroId)})</strong>
             <label class="auth-campo">
               <span>Nome do corte</span>
               <input type="text" id="novoCorteNome" required placeholder="ex: Degradê navalhado + barba" />
@@ -434,7 +600,7 @@
                 </select>
               </label>
               <label class="auth-campo">
-                <span>Bônus</span>
+                <span>Bônus (negativo = desconto)</span>
                 <input type="number" id="novoCorteBonusValor" step="1" min="-90" max="500" value="0" />
               </label>
             </div>
@@ -449,32 +615,38 @@
         ${
           listaServicosAberta
             ? `
-          <p style="margin-top:8px;">
-            Edite, confirme ou exclua os cortes da sua barbearia.
-          </p>
-
+          <p style="margin-top:8px;">Edite, aplique descontos ou exclua os cortes da sua barbearia.</p>
           <div class="painel-lista">
             ${
               servicosCortes.length
                 ? servicosCortes
                     .map((corte, idx) => {
                       const finalValor = calcularValorComBonus(corte);
-                      const bonusLabel =
-                        Number(corte.bonusValor || 0) === 0
-                          ? 'Sem bônus'
-                          : corte.bonusTipo === 'fixo'
-                            ? `Bônus ${Number(corte.bonusValor) > 0 ? '+' : ''}${formatarMoeda(corte.bonusValor)}`
-                            : `Bônus ${Number(corte.bonusValor) > 0 ? '+' : ''}${Number(corte.bonusValor)}%`;
+                      const temDesconto = Number(corte.bonusValor || 0) < 0;
+                      const temBonus = Number(corte.bonusValor || 0) !== 0;
+                      const bonusLabel = !temBonus
+                        ? 'Sem bônus'
+                        : corte.bonusTipo === 'fixo'
+                          ? `${Number(corte.bonusValor) > 0 ? '+' : ''}${formatarMoeda(corte.bonusValor)}`
+                          : `${Number(corte.bonusValor) > 0 ? '+' : ''}${Number(corte.bonusValor)}%`;
                       const editando = indiceEditandoCorte === idx;
 
                       return `
-                  <div class="fila-card-item" data-serv-idx="${idx}">
-                    <div class="fila-card-topo">
-                      <span class="fila-card-pos">#${idx + 1}</span>
-                      <span class="fila-card-nome">${corte.nome}</span>
+                  <div class="fila-card-item" data-serv-idx="${idx}" style="${temDesconto ? 'border-color:rgba(74,222,128,0.55);' : ''}">
+                    <div class="fila-card-topo" style="justify-content:space-between;width:100%;">
+                      <div>
+                        <span class="fila-card-pos">#${idx + 1}</span>
+                        <span class="fila-card-nome">${escaparHtml(corte.nome)}</span>
+                      </div>
+                      ${
+                        temDesconto
+                          ? `<span style="padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:800;background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">Desconto ativo</span>`
+                          : ''
+                      }
                     </div>
                     <div class="fila-card-meta">
-                      Base: <strong>${formatarMoeda(corte.valor)}</strong> · ~${corte.minutos || 30} min · ${bonusLabel} · Final: <strong>${formatarMoeda(finalValor)}</strong>
+                      Base: <strong>${formatarMoeda(corte.valor)}</strong> · ~${corte.minutos || 30} min · ${bonusLabel} · Final:
+                      <strong style="${temDesconto ? 'color:#4ade80;' : ''}">${formatarMoeda(finalValor)}</strong>
                     </div>
                     ${
                       editando
@@ -482,7 +654,7 @@
                       <div class="auth-form" style="margin-top:8px;">
                         <label class="auth-campo">
                           <span>Nome do corte</span>
-                          <input type="text" class="serv-nome" value="${corte.nome}" />
+                          <input type="text" class="serv-nome" value="${escaparHtml(corte.nome)}" />
                         </label>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                           <label class="auth-campo">
@@ -503,7 +675,7 @@
                             </select>
                           </label>
                           <label class="auth-campo">
-                            <span>Bônus</span>
+                            <span>Bônus (ex: -10)</span>
                             <input type="number" step="1" min="-90" max="500" class="serv-extra" value="${Number(corte.bonusValor || 0)}" />
                           </label>
                         </div>
@@ -534,54 +706,354 @@
     `;
   }
 
+  function renderizarRelatorio(historico, barbeiroId, aberta) {
+    const id = normId(barbeiroId);
+    const doBarbeiro = historico.filter((h) => normId(h.barbeiroId) === id);
+    const qtdPlanos = window.NaReguaFinanceiro?.obterClientesPlanos?.(id)?.length || 0;
+
+    const histFiltrado = doBarbeiro.filter((h) => {
+      if (filtroPgtoHist === 'todos') return true;
+      return statusPagamentoEfetivo(h, aberta) === filtroPgtoHist;
+    });
+
+    const abasHtml = `
+      <div class="subabas-barra">
+        <button type="button" class="subaba-btn ${subabaRel === 'resumo' ? 'ativa' : ''}" data-rel-aba="resumo">Resumo</button>
+        <button type="button" class="subaba-btn ${subabaRel === 'historico' ? 'ativa' : ''}" data-rel-aba="historico">Histórico (${doBarbeiro.length})</button>
+        <button type="button" class="subaba-btn ${subabaRel === 'planos' ? 'ativa' : ''}" data-rel-aba="planos">Mensal / Semanal (${qtdPlanos})</button>
+      </div>
+    `;
+
+    if (subabaRel === 'planos' && window.NaReguaFinanceiro?.renderizarAbaPlanos) {
+      const bloco = window.NaReguaFinanceiro.renderizarAbaPlanos(id, aberta, renderizarBarbeiro);
+      return { html: abasHtml + bloco.html, ligarPlanos: bloco.ligarEventos };
+    }
+
+    if (subabaRel === 'historico') {
+      return {
+        html: `${abasHtml}
+          <article class="cartao-corpo">
+            <h2>Histórico de atendimentos</h2>
+            <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago.</p>
+            <div class="subfiltros-barra" style="margin-top:10px;">
+              <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'todos' ? 'ativo' : ''}" data-rel-filtro="todos">Todos</button>
+              <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pago' ? 'ativo' : ''}" data-rel-filtro="pago">Pago</button>
+              <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pendente' ? 'ativo' : ''}" data-rel-filtro="pendente">Pendente</button>
+              <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'nao_pago' ? 'ativo' : ''}" data-rel-filtro="nao_pago">Não pago</button>
+            </div>
+            <ul class="painel-lista">
+              ${
+                histFiltrado.length
+                  ? histFiltrado
+                      .slice(0, 40)
+                      .map((h, idx) => {
+                        const stKey = statusPagamentoEfetivo(h, aberta);
+                        const st = estiloStatus(stKey);
+                        const hId = h.id || `idx-${idx}`;
+                        const tagPlano =
+                          h.tipoPlano === 'mensal'
+                            ? ' · Mensal'
+                            : h.tipoPlano === 'semanal'
+                              ? ' · Semanal'
+                              : '';
+                        return `
+                    <li class="painel-item" style="border-color:${st.border};">
+                      <div class="painel-item-topo">
+                        <span>${h.concluidoEm ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span>
+                        <span style="padding:3px 9px;border-radius:999px;font-weight:800;font-size:0.74rem;background:${st.bg};color:${st.color};border:1px solid ${st.border};">${st.label}</span>
+                      </div>
+                      <strong>${escaparHtml(h.clienteNome)}${tagPlano}</strong>
+                      <span>${escaparHtml(h.servicoNome)} · ${formatarMoeda(h.preco)}${h.descontoPct ? ` (${h.descontoPct}% OFF)` : ''}</span>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                        <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pago" style="background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.45);">Pago</button>
+                        <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pendente" style="background:rgba(250,204,21,0.16);color:#facc15;border:1px solid rgba(250,204,21,0.45);">Pendente</button>
+                        <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="nao_pago" style="background:rgba(239,68,68,0.18);color:#f87171;border:1px solid rgba(248,113,113,0.45);">Não pago</button>
+                      </div>
+                    </li>
+                  `;
+                      })
+                      .join('')
+                  : '<li class="painel-item"><span>Nenhum atendimento neste filtro.</span></li>'
+              }
+            </ul>
+          </article>`,
+        ligarPlanos: null
+      };
+    }
+
+    const resumoHtml = window.NaReguaFinanceiro?.renderizarResumoFinanceiro
+      ? window.NaReguaFinanceiro.renderizarResumoFinanceiro(id, periodoRel, aberta, listaResumoAberta)
+      : '<article class="cartao-corpo"><p>Carregue financeiro-barbeiro.js para ver o resumo.</p></article>';
+
+    return { html: abasHtml + resumoHtml, ligarPlanos: null };
+  }
+
+  function renderizarGestao(barbeiroId, promocoes, promosCliente, aberta) {
+    const id = normId(barbeiroId);
+    const plano = obterInfoPlanoBarbeiro(id);
+    const pausaState = obterEstadoPausa(id);
+
+    return `
+      <!-- CABEÇALHO DA GESTÃO (acima das subabas) -->
+      <article class="cartao-corpo" style="padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:1.05rem;">Minha Barbearia</h2>
+          <span style="font-size:0.76rem;font-weight:800;opacity:0.8;">Status ao vivo</span>
+        </div>
+        <div class="subfiltros-barra" style="margin-top:0;">
+          <button type="button" id="btnStatusAberta" class="subfiltro-chip ${aberta && !pausaState.pausada ? 'ativo' : ''}">🟢 Aberta</button>
+          <button type="button" id="btnStatusPausa" class="subfiltro-chip ${pausaState.pausada ? 'ativo' : ''}">⏸️ Pausa rápida</button>
+          <button type="button" id="btnStatusFechada" class="subfiltro-chip ${!aberta ? 'ativo' : ''}">🔴 Fechada</button>
+        </div>
+        ${
+          pausaState.pausada
+            ? `
+          <div class="painel-item" style="margin-top:10px;border-color:rgba(250,204,21,0.55);background:rgba(250,204,21,0.08);padding:8px 10px;">
+            <strong style="color:#facc15;font-size:0.86rem;">⏸️ Em pausa</strong>
+            <span style="font-size:0.82rem;">${escaparHtml(pausaState.motivoPausa || 'Pausa rápida')}</span>
+          </div>
+        `
+            : ''
+        }
+      </article>
+
+      <div class="subabas-barra">
+        <button type="button" class="subaba-btn ${subabaGestao === 'barbearia' ? 'ativa' : ''}" data-ges="barbearia">Minha Barbearia</button>
+        <button type="button" class="subaba-btn ${subabaGestao === 'promocoes' ? 'ativa' : ''}" data-ges="promocoes">Promoções (${promocoes.length + promosCliente.length})</button>
+        <button type="button" class="subaba-btn ${subabaGestao === 'pix' ? 'ativa' : ''}" data-ges="pix">PIX & Link</button>
+      </div>
+
+      ${
+        subabaGestao === 'promocoes'
+          ? `
+        <article class="cartao-corpo">
+          <div class="subfiltros-barra" style="margin-bottom:12px;">
+            <button type="button" class="subfiltro-chip ${subabaPromo === 'cortes' ? 'ativo' : ''}" data-promo-sub="cortes">Promoção em Cortes (${promocoes.length})</button>
+            <button type="button" class="subfiltro-chip ${subabaPromo === 'cliente' ? 'ativo' : ''}" data-promo-sub="cliente">Individual (Cliente) (${promosCliente.length})</button>
+          </div>
+
+          ${
+            subabaPromo === 'cliente'
+              ? `
+            <h2>Promoção Individual (Cliente)</h2>
+            <p>Aplique um desconto especial apenas para um cliente específico.</p>
+            <form id="formAddPromoCliente" class="auth-form" style="margin-top:12px;">
+              <label class="auth-campo">
+                <span>Nome do cliente</span>
+                <input type="text" id="promoClienteNome" required placeholder="ex: João Silva" />
+              </label>
+              <label class="auth-campo">
+                <span>Motivo / descrição</span>
+                <input type="text" id="promoClienteMotivo" placeholder="ex: Cliente fiel / Aniversário" />
+              </label>
+              <label class="auth-campo">
+                <span>Desconto (%)</span>
+                <input type="number" id="promoClientePct" min="1" max="90" value="20" required />
+              </label>
+              <button type="submit" class="auth-submit">Salvar desconto individual</button>
+            </form>
+            <ul class="painel-lista">
+              ${
+                promosCliente.length
+                  ? promosCliente
+                      .map(
+                        (p) => `
+                    <li class="painel-item" style="border-color:rgba(74,222,128,0.45);">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <strong>${escaparHtml(p.cliente)}</strong>
+                        <button type="button" class="btn-acao-sm btn-remover" data-rm-promo-cli="${p.id}">Remover</button>
+                      </div>
+                      <span style="color:#4ade80;">${p.descontoPct}% OFF · ${escaparHtml(p.motivo || 'Desconto VIP')}</span>
+                    </li>
+                  `
+                      )
+                      .join('')
+                  : '<li class="painel-item"><span>Nenhum desconto individual ativo.</span></li>'
+              }
+            </ul>
+          `
+              : `
+            <h2>Promoções em cortes</h2>
+            <p>Crie descontos para aplicar nos serviços de ${escaparHtml(id)}.</p>
+            <form id="formAddPromoBarb" class="auth-form" style="margin-top:12px;">
+              <label class="auth-campo">
+                <span>Nome da promoção</span>
+                <input type="text" id="promoTituloBarb" required placeholder="ex: Corte na régua sexta" />
+              </label>
+              <label class="auth-campo">
+                <span>Alvo</span>
+                <select id="promoAlvoBarb">
+                  <option value="cortes">Cortes e combos</option>
+                  <option value="combo">Apenas Corte + Barba</option>
+                  <option value="barba">Apenas Barba</option>
+                  <option value="todos">Todos os serviços</option>
+                </select>
+              </label>
+              <label class="auth-campo">
+                <span>Desconto (%)</span>
+                <input type="number" id="promoPctBarb" min="1" max="90" value="15" required />
+              </label>
+              <button type="submit" class="auth-submit">Salvar promoção</button>
+            </form>
+            <ul class="painel-lista">
+              ${
+                promocoes.length
+                  ? promocoes
+                      .map(
+                        (p) => `
+                    <li class="painel-item" style="border-color:rgba(74,222,128,0.45);">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <strong>${escaparHtml(p.titulo)}</strong>
+                        <button type="button" class="btn-acao-sm btn-remover" data-rm-promo="${p.id}">Remover</button>
+                      </div>
+                      <span style="color:#4ade80;">${p.descontoPct}% OFF · Alvo: ${escaparHtml(p.alvo)}</span>
+                    </li>
+                  `
+                      )
+                      .join('')
+                  : '<li class="painel-item"><span>Nenhuma promoção ativa.</span></li>'
+              }
+            </ul>
+          `
+          }
+        </article>
+      `
+          : subabaGestao === 'pix'
+            ? `<div id="slot-pix-gestao"></div>`
+            : `
+        <!-- 1º: MEU PLANO -->
+        <article class="cartao-corpo">
+          <h2>Meu Plano</h2>
+          <div class="painel-item" style="margin-top:8px;border-color:${plano.diasRestantes <= 5 ? 'rgba(248,113,113,0.6)' : 'rgba(74,222,128,0.45)'};">
+            <strong>${plano.suspensa ? 'Plano vencido (0d)' : `Plano ativo · ${plano.diasRestantes} dia(s) restante(s)`}</strong>
+            <span>Vencimento: ${plano.vencimento}</span>
+          </div>
+        </article>
+
+        <!-- 2º: ID DA BARBEARIA -->
+        <article class="cartao-corpo">
+          <h2>ID da Minha Barbearia</h2>
+          <p style="margin-top:4px;">Envie este ID ou o link para os clientes encontrarem sua fila na hora.</p>
+          <div class="painel-item" style="margin-top:10px;border-color:rgba(229,193,88,0.55);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <small style="opacity:0.78;display:block;">Seu ID exclusivo</small>
+              <strong style="font-size:1.25rem;color:#e5c158;letter-spacing:0.4px;">${escaparHtml(id)}</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btnCopiarIdBarb" class="btn-chamar">Copiar ID</button>
+              <button type="button" id="btnCopiarLinkBarb" class="btn-acao-sm btn-editar">Copiar link</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- 3º: MEUS MOTIVOS DE PAUSA (RECOLHÍVEL) -->
+        <article class="cartao-corpo" style="padding:12px 14px;">
+          <button
+            type="button"
+            id="btnToggleMotivosPausa"
+            class="config-sec-header"
+            style="width:100%;border-bottom:0;padding:4px 0;"
+            aria-expanded="${motivosPausaAberto ? 'true' : 'false'}"
+          >
+            <span style="font-size:0.95rem;color:var(--texto-principal);font-weight:800;">Meus motivos de pausa (${pausaState.motivos.length})</span>
+            <span class="tema-seta ${motivosPausaAberto ? 'aberta' : ''}">▾</span>
+          </button>
+
+          ${
+            motivosPausaAberto
+              ? `
+            <p style="margin-top:8px;font-size:0.84rem;">Cadastre os motivos que aparecem ao apertar <strong>Pausa rápida</strong>.</p>
+            <div class="subfiltros-barra" style="margin-top:10px;">
+              ${pausaState.motivos
+                .map(
+                  (m) => `
+                <span class="subfiltro-chip" style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" data-aviso-rapido="${escaparHtml(m.id)}" style="background:none;border:0;color:inherit;padding:0;font:inherit;cursor:pointer;">${escaparHtml(m.rotulo)}</button>
+                  <button type="button" data-rm-motivo-pausa="${escaparHtml(m.id)}" aria-label="Remover motivo" style="background:none;border:0;color:#f87171;padding:0 2px;font-weight:900;cursor:pointer;">×</button>
+                </span>
+              `
+                )
+                .join('')}
+            </div>
+
+            <form id="formAddMotivoPausa" class="auth-form" style="margin-top:12px;">
+              <label class="auth-campo">
+                <span>Nome curto do botão (ex: Almoço)</span>
+                <input type="text" id="inputNovoMotivoRotulo" required placeholder="ex: Fui ao banco" />
+              </label>
+              <label class="auth-campo">
+                <span>Mensagem para o cliente</span>
+                <input type="text" id="inputNovoMotivoTexto" required placeholder="ex: Volto em 20 minutos, estou no banco." />
+              </label>
+              <button type="submit" class="auth-submit">+ Salvar motivo de pausa</button>
+            </form>
+
+            <form id="formAvisoPersonalizado" class="auth-form" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--borda-suave);">
+              <label class="auth-campo">
+                <span>Aviso ativo / manual</span>
+                <input type="text" id="inputAvisoBarb" value="${escaparHtml(pausaState.motivoPausa || '')}" placeholder="ex: Volto em 20 minutos, estou no almoço" required />
+              </label>
+              <div class="conta-linha-dupla">
+                <button type="submit" class="auth-submit">Pausar com este aviso</button>
+                <button type="button" id="btnLimparAvisoBarb" class="auth-aba">Limpar aviso</button>
+              </div>
+            </form>
+          `
+              : ''
+          }
+        </article>
+      `
+      }
+    `;
+  }
+
   function renderizarBarbeiro() {
+    injetarEstilosAnimacao();
     const sec = document.getElementById('aba-barbeiro');
     const sessao = window.NaReguaCorpo?.obterSessao?.();
     if (!sec || !sessao || (sessao.perfil !== 'barbeiro' && sessao.perfil !== 'admin')) return;
 
-    const isAdmin = sessao.perfil === 'admin';
-    const barbeiroId = sessao.barbeiroId || sessao.id || 'barb-1';
+    const barbeiroId = normId(sessao.barbeiroId || sessao.id || 'barb-1');
+    sincronizarBadgeTopo(barbeiroId);
+
     const statusLoja = window.NaReguaCorpo?.obterStatusLoja?.(barbeiroId);
     const aberta = statusLoja ? statusLoja.aberta !== false : true;
     const cfgApp = window.NaReguaCorpo?.obterConfigApp?.() || {};
+    const plano = obterInfoPlanoBarbeiro(barbeiroId);
 
     const filaCompleta = lerFila();
-    const filaBarbeiro = isAdmin
-      ? filaCompleta
-      : filaCompleta.filter((i) => (i.barbeiroId || 'barb-1') === barbeiroId);
+    const filaBarbeiro = filaCompleta.filter((i) => normId(i.barbeiroId) === barbeiroId);
     const historico = lerJson(CHAVE_HISTORICO, []);
-    const histBarbeiro = isAdmin
-      ? historico
-      : historico.filter((h) => h.barbeiroId === barbeiroId);
-    const catalogo = obterCatalogoBarbeiro(barbeiroId);
     const promocoes = obterPromocoesBarbeiro(barbeiroId);
+    const promosCliente = obterPromocoesClientes(barbeiroId);
     const servicosCortes = obterServicosCortes(barbeiroId);
 
     if (catalogoAtivo === 'relatorio') {
-      sec.innerHTML = renderizarRelatorio(historico, barbeiroId);
-      sec.querySelectorAll('[data-rel]').forEach((btn) => {
+      const rel = renderizarRelatorio(historico, barbeiroId, aberta);
+      sec.innerHTML = rel.html;
+
+      sec.querySelectorAll('[data-rel-aba]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          subabaRel = btn.dataset.rel || 'hoje';
+          subabaRel = btn.dataset.relAba || 'resumo';
           renderizarBarbeiro();
         });
       });
-      return;
-    }
-
-    if (catalogoAtivo === 'gestao') {
-      sec.innerHTML = renderizarGestao(barbeiroId, histBarbeiro, promocoes, aberta);
-      const slotPixGestao = document.getElementById('slot-pix-gestao');
-      if (slotPixGestao) {
-        window.NaReguaPix?.renderizarCardConfigBarbeiro?.(slotPixGestao, barbeiroId);
-      }
-
-      sec.querySelectorAll('[data-ges]').forEach((btn) => {
+      sec.querySelectorAll('[data-rel-per]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          subabaGestao = btn.dataset.ges || 'historico';
+          periodoRel = btn.dataset.relPer || 'hoje';
           renderizarBarbeiro();
         });
       });
-
+      sec.querySelectorAll('[data-rel-filtro]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          filtroPgtoHist = btn.dataset.relFiltro || 'todos';
+          renderizarBarbeiro();
+        });
+      });
+      document.getElementById('btnToggleListaResumo')?.addEventListener('click', () => {
+        listaResumoAberta = !listaResumoAberta;
+        renderizarBarbeiro();
+      });
       sec.querySelectorAll('[data-set-pag]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const alvoId = btn.dataset.setPag;
@@ -594,36 +1066,186 @@
           renderizarBarbeiro();
         });
       });
+      if (rel.ligarPlanos) rel.ligarPlanos(sec);
+      return;
+    }
+
+    if (catalogoAtivo === 'gestao') {
+      sec.innerHTML = renderizarGestao(barbeiroId, promocoes, promosCliente, aberta);
+      if (subabaGestao === 'pix') {
+        const slotPixGestao = document.getElementById('slot-pix-gestao');
+        if (slotPixGestao) {
+          window.NaReguaPix?.renderizarCardConfigBarbeiro?.(slotPixGestao, barbeiroId);
+        }
+      }
+
+      document.getElementById('btnToggleMotivosPausa')?.addEventListener('click', () => {
+        motivosPausaAberto = !motivosPausaAberto;
+        renderizarBarbeiro();
+      });
+
+      document.getElementById('btnCopiarIdBarb')?.addEventListener('click', async () => {
+        const btn = document.getElementById('btnCopiarIdBarb');
+        try {
+          await navigator.clipboard.writeText(barbeiroId);
+          if (btn) btn.textContent = 'Copiado!';
+        } catch (_) {
+          if (btn) btn.textContent = 'Erro';
+        }
+        setTimeout(() => {
+          if (btn) btn.textContent = 'Copiar ID';
+        }, 1800);
+      });
+
+      document.getElementById('btnCopiarLinkBarb')?.addEventListener('click', async () => {
+        const btn = document.getElementById('btnCopiarLinkBarb');
+        const urlLoja =
+          window.NaReguaPix?.construirUrlBarbearia?.(barbeiroId) ||
+          `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(barbeiroId)}`;
+        try {
+          await navigator.clipboard.writeText(urlLoja);
+          if (btn) btn.textContent = 'Link copiado!';
+        } catch (_) {
+          if (btn) btn.textContent = 'Erro';
+        }
+        setTimeout(() => {
+          if (btn) btn.textContent = 'Copiar link';
+        }, 1800);
+      });
+
+      sec.querySelectorAll('[data-ges]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          subabaGestao = btn.dataset.ges || 'barbearia';
+          renderizarBarbeiro();
+        });
+      });
+
+      sec.querySelectorAll('[data-promo-sub]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          subabaPromo = btn.dataset.promoSub || 'cortes';
+          renderizarBarbeiro();
+        });
+      });
+
+      document.getElementById('btnStatusAberta')?.addEventListener('click', () => {
+        salvarEstadoPausa(barbeiroId, { pausada: false, motivoPausa: '' });
+        window.NaReguaCorpo?.definirStatusLoja?.(barbeiroId, true);
+        renderizarBarbeiro();
+      });
+
+      document.getElementById('btnStatusPausa')?.addEventListener('click', () => {
+        abrirModalPausa(barbeiroId);
+      });
+
+      document.getElementById('btnStatusFechada')?.addEventListener('click', () => {
+        salvarEstadoPausa(barbeiroId, { pausada: false });
+        window.NaReguaCorpo?.definirStatusLoja?.(barbeiroId, false);
+        renderizarBarbeiro();
+      });
+
+      sec.querySelectorAll('[data-aviso-rapido]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = obterEstadoPausa(barbeiroId);
+          const msgObj = st.motivos.find((m) => m.id === btn.dataset.avisoRapido);
+          const input = document.getElementById('inputAvisoBarb');
+          if (msgObj && input) input.value = msgObj.texto;
+        });
+      });
+
+      sec.querySelectorAll('[data-rm-motivo-pausa]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idRm = btn.dataset.rmMotivoPausa;
+          const st = obterEstadoPausa(barbeiroId);
+          salvarEstadoPausa(barbeiroId, {
+            motivos: st.motivos.filter((m) => m.id !== idRm)
+          });
+          renderizarBarbeiro();
+        });
+      });
+
+      document.getElementById('formAddMotivoPausa')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const rotulo = document.getElementById('inputNovoMotivoRotulo')?.value.trim();
+        const texto = document.getElementById('inputNovoMotivoTexto')?.value.trim();
+        if (!rotulo || !texto) return;
+        const st = obterEstadoPausa(barbeiroId);
+        salvarEstadoPausa(barbeiroId, {
+          motivos: [...st.motivos, { id: `mot-${Date.now()}`, rotulo, texto }]
+        });
+        renderizarBarbeiro();
+      });
+
+      document.getElementById('formAvisoPersonalizado')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const texto = document.getElementById('inputAvisoBarb')?.value.trim();
+        if (!texto) return;
+        salvarEstadoPausa(barbeiroId, { pausada: true, motivoPausa: texto });
+        window.NaReguaCabecalho?.renderizar?.();
+        window.NaReguaCorpo?.enviarNotificacao?.({
+          destinoPerfil: 'todos',
+          barbeiroId,
+          titulo: 'Barbearia em pausa',
+          mensagem: texto,
+          tipo: 'padrao'
+        });
+        renderizarBarbeiro();
+      });
+
+      document.getElementById('btnLimparAvisoBarb')?.addEventListener('click', () => {
+        salvarEstadoPausa(barbeiroId, { pausada: false, motivoPausa: '' });
+        window.NaReguaCabecalho?.renderizar?.();
+        renderizarBarbeiro();
+      });
 
       document.getElementById('formAddPromoBarb')?.addEventListener('submit', (ev) => {
         ev.preventDefault();
         const titulo = document.getElementById('promoTituloBarb')?.value.trim();
         const alvo = document.getElementById('promoAlvoBarb')?.value || 'cortes';
-        const descontoPct = Math.min(
-          90,
-          Math.max(1, Number(document.getElementById('promoPctBarb')?.value || 15))
-        );
+        const descontoPct = Math.min(90, Math.max(1, Number(document.getElementById('promoPctBarb')?.value || 15)));
         if (!titulo) return;
         const atual = obterPromocoesBarbeiro(barbeiroId);
         atual.unshift({ id: `promo-${Date.now()}`, titulo, alvo, descontoPct });
         salvarPromocoesBarbeiro(barbeiroId, atual);
-
         window.NaReguaCorpo?.enviarNotificacao?.({
           destinoPerfil: 'todos',
           barbeiroId,
-          titulo: '🔥 Nova promoção!',
+          titulo: 'Nova promoção!',
           mensagem: `${titulo} — ${descontoPct}% OFF na Na Régua.`,
           tipo: 'promo'
         });
+        renderizarBarbeiro();
+      });
 
+      document.getElementById('formAddPromoCliente')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const cliente = document.getElementById('promoClienteNome')?.value.trim();
+        const motivo = document.getElementById('promoClienteMotivo')?.value.trim() || 'Desconto VIP';
+        const descontoPct = Math.min(90, Math.max(1, Number(document.getElementById('promoClientePct')?.value || 20)));
+        if (!cliente) return;
+        const atual = obterPromocoesClientes(barbeiroId);
+        atual.unshift({ id: `pcli-${Date.now()}`, cliente, motivo, descontoPct });
+        salvarPromocoesClientes(barbeiroId, atual);
         renderizarBarbeiro();
       });
 
       sec.querySelectorAll('[data-rm-promo]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const id = btn.dataset.rmPromo;
-          const atual = obterPromocoesBarbeiro(barbeiroId).filter((p) => p.id !== id);
-          salvarPromocoesBarbeiro(barbeiroId, atual);
+          const idPromo = btn.dataset.rmPromo;
+          salvarPromocoesBarbeiro(
+            barbeiroId,
+            obterPromocoesBarbeiro(barbeiroId).filter((p) => p.id !== idPromo)
+          );
+          renderizarBarbeiro();
+        });
+      });
+
+      sec.querySelectorAll('[data-rm-promo-cli]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idPromo = btn.dataset.rmPromoCli;
+          salvarPromocoesClientes(
+            barbeiroId,
+            obterPromocoesClientes(barbeiroId).filter((p) => p.id !== idPromo)
+          );
           renderizarBarbeiro();
         });
       });
@@ -631,76 +1253,51 @@
     }
 
     const atual = filaBarbeiro[0] || null;
-    const proximo = atual ? filaBarbeiro[1] || atual : filaBarbeiro[0] || null;
-    const esperaMin = filaBarbeiro.length * 30;
+    const proximo = filaBarbeiro.length > 1 ? filaBarbeiro[1] : null;
+    const tempoItem = (item) => Math.max(5, Number(item?.minutos || 30));
+    const esperaMin = filaBarbeiro.reduce((acc, item) => acc + tempoItem(item), 0);
     const horaPrevista = new Date(Date.now() + esperaMin * 60000).toLocaleTimeString('pt-BR', {
       hour: '2-digit',
       minute: '2-digit'
     });
 
+    let acumuladoEspera = 0;
+
     sec.innerHTML = `
+      ${renderizarBannerValidade(plano)}
       <div class="subabas-barra">
         <button type="button" class="subaba-btn ${subabaFila === 'operacao' ? 'ativa' : ''}" data-fila="operacao">Operação</button>
         <button type="button" class="subaba-btn ${subabaFila === 'servicos' ? 'ativa' : ''}" data-fila="servicos">Serviços (${servicosCortes.length})</button>
-        <button type="button" class="subaba-btn ${subabaFila === 'catalogo' ? 'ativa' : ''}" data-fila="catalogo">Catálogo (${catalogo.length})</button>
-      </div>
-
-      <div class="subfiltros-barra">
-        <button
-          type="button"
-          id="btnToggleLojaBarb"
-          class="subfiltro-chip ${aberta ? 'ativo' : ''}"
-          aria-label="Alternar cadeira"
-          title="${aberta ? 'Ativa' : 'Bloqueada'}"
-          ${isAdmin ? 'disabled' : ''}
-        >${aberta ? '✂️' : '🔒'}</button>
-        <button type="button" id="btnConcluirBarb" class="subfiltro-chip" ${atual ? '' : 'disabled'}>Concluir</button>
-        <button type="button" id="btnPularBarb" class="subfiltro-chip" ${filaBarbeiro.length > 1 ? '' : 'disabled'}>Mover para o fim</button>
       </div>
 
       ${
         subabaFila === 'servicos'
           ? renderizarAbaServicos(servicosCortes, barbeiroId)
-          : subabaFila === 'catalogo'
-            ? `
-        <article class="cartao-corpo">
-          <h2>Catálogo · ${barbeiroId}</h2>
-          <ul class="painel-lista">
-            ${catalogo
-              .map((s) => {
-                const calc = calcularPrecoPromocional(s.preco, promocoes, s.id, s.nome);
-                return `
-                  <li class="painel-item">
-                    <strong>${s.nome}</strong>
-                    <span>${
-                      calc.descontoPct
-                        ? `<del>${formatarMoeda(s.preco)}</del> <strong>${formatarMoeda(calc.preco)}</strong> (-${calc.descontoPct}%)`
-                        : `${formatarMoeda(s.preco)} · ~${s.minutos} min`
-                    }</span>
-                  </li>
-                `;
-              })
-              .join('')}
-          </ul>
-          <form id="formAddServicoBarb" class="auth-form" style="margin-top:12px;">
-            <label class="auth-campo"><span>Novo serviço</span><input type="text" id="servNomeBarb" required placeholder="ex: Pigmentação" /></label>
-            <label class="auth-campo"><span>Preço (R$)</span><input type="number" id="servPrecoBarb" min="1" value="25" required /></label>
-            <button type="submit" class="auth-submit">Adicionar</button>
-          </form>
-        </article>
-      `
-            : `
+          : `
         <article class="cartao-corpo">
           <h2>Atendimento Atual</h2>
           <div class="destaque-cadeira">
-            <div class="destaque-cadeira-tag">✂️ NA CADEIRA AGORA</div>
-            <div class="destaque-cadeira-nome">${atual ? atual.nome : 'Cadeira livre'}</div>
-            <div class="destaque-cadeira-sub">${atual ? `${atual.servicoNome || 'Corte Social'} · ${barbeiroId}` : 'Aguardando próximo cliente'}</div>
+            <div class="${atual ? 'nr-cadeira-anim-ocupada' : 'nr-cadeira-anim-livre'}">${atual ? '✂️' : '💈'}</div>
+            <div class="destaque-cadeira-tag">${atual ? '✂️ CORTANDO AGORA' : 'NA CADEIRA AGORA'}</div>
+            <div class="destaque-cadeira-nome">${atual ? escaparHtml(atual.nome) : 'Cadeira livre'}</div>
+            <div class="destaque-cadeira-sub">${atual ? `${escaparHtml(atual.servicoNome || 'Corte na régua')} · ~${tempoItem(atual)} min` : 'Aguardando próximo cliente'}</div>
+            ${
+              atual
+                ? `
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;justify-content:center;">
+                <button type="button" id="btnConcluirBarb" class="btn-chamar">✓ Concluir</button>
+                <button type="button" id="btnPularBarb" class="btn-acao-sm btn-editar" ${filaBarbeiro.length > 1 ? '' : 'disabled'}>Mover para o fim</button>
+              </div>
+            `
+                : ''
+            }
           </div>
-          <div class="proximo-box">
+          <div class="proximo-box" style="${proximo ? 'border-color:rgba(250,204,21,0.45);' : ''}">
             <div>
               <small>Próximo da fila</small>
-              <strong>${proximo ? proximo.nome : 'Nenhum'}</strong>
+              <strong style="display:flex;align-items:center;gap:6px;">
+                ${proximo ? `<span class="nr-proximo-badge-anim">⏳ ${escaparHtml(proximo.nome)}</span>` : 'Nenhum'}
+              </strong>
             </div>
             <button type="button" id="btnChamarTopo" class="btn-chamar" ${proximo ? '' : 'disabled'}>✂️ Chamar</button>
           </div>
@@ -718,22 +1315,28 @@
             filaBarbeiro.length
               ? filaBarbeiro
                   .map((item, i) => {
+                    const duracao = tempoItem(item);
+                    const esperaDeste = acumuladoEspera;
+                    acumuladoEspera += duracao;
                     const calc = calcularPrecoPromocional(
                       item.preco || 30,
                       promocoes,
                       item.servicoId,
-                      item.servicoNome
+                      item.servicoNome,
+                      item.nome,
+                      promosCliente
                     );
+                    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, item.nome);
                     return `
               <div class="fila-card-item">
                 <div class="fila-card-topo">
                   <span class="fila-card-pos">#${i + 1}</span>
-                  <span class="fila-card-nome">${item.nome}</span>
+                  <span class="fila-card-nome">${escaparHtml(item.nome)}${planoCli ? ` <small style="color:#facc15;text-transform:capitalize;">(${escaparHtml(planoCli.tipo)})</small>` : ''}</span>
                 </div>
                 <div class="fila-card-meta">
-                  ${item.servicoNome || 'Corte Social'} · ${formatarMoeda(calc.preco)}${
-                    calc.descontoPct ? ` (${calc.descontoPct}% OFF)` : ''
-                  } · ~${i * 30} min de espera
+                  ${escaparHtml(item.servicoNome || 'Corte na régua')} · ${formatarMoeda(calc.preco)}${
+                    calc.descontoPct ? ` <strong style="color:#4ade80;">(${calc.descontoPct}% OFF)</strong>` : ''
+                  } · ~${duracao} min · Espera: ~${esperaDeste} min
                 </div>
                 <div class="fila-card-acoes">
                   <button type="button" class="btn-acao-sm btn-editar" data-editar="${item.clienteId}">Editar</button>
@@ -749,6 +1352,12 @@
       `
       }
     `;
+
+    document.getElementById('btnIrPlanoGestao')?.addEventListener('click', () => {
+      catalogoAtivo = 'gestao';
+      subabaGestao = 'barbearia';
+      renderizarBarbeiro();
+    });
 
     sec.querySelectorAll('[data-fila]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -779,25 +1388,9 @@
       const bonusValor = Number(document.getElementById('novoCorteBonusValor')?.value || 0);
 
       const atualLista = obterServicosCortes(barbeiroId);
-      atualLista.push({
-        id: `corte-${Date.now()}`,
-        nome,
-        valor,
-        minutos,
-        bonusTipo,
-        bonusValor
-      });
+      atualLista.push({ id: `corte-${Date.now()}`, nome, valor, minutos, bonusTipo, bonusValor });
       salvarServicosCortes(atualLista, barbeiroId);
       formNovoCorteAberto = false;
-
-      window.NaReguaCorpo?.enviarNotificacao?.({
-        destinoPerfil: 'todos',
-        barbeiroId,
-        titulo: '✂️ Novo corte adicionado',
-        mensagem: `${nome} (${formatarMoeda(valor)}) entrou nos serviços de ${barbeiroId}.`,
-        tipo: 'padrao'
-      });
-
       renderizarBarbeiro();
     });
 
@@ -823,24 +1416,16 @@
         const atualLista = obterServicosCortes(barbeiroId);
         if (!atualLista[idx]) return;
 
-        const nome = card.querySelector('.serv-nome')?.value.trim() || atualLista[idx].nome;
-        const valor = Math.max(0, Number(card.querySelector('.serv-valor')?.value || 0));
-        const minutos = Math.max(5, Number(card.querySelector('.serv-minutos')?.value || atualLista[idx].minutos || 30));
-        const bonusTipo = card.querySelector('.serv-tipo')?.value === 'fixo' ? 'fixo' : 'pct';
-        const bonusValor = Number(card.querySelector('.serv-extra')?.value || 0);
-
-        atualLista[idx] = { ...atualLista[idx], nome, valor, minutos, bonusTipo, bonusValor };
+        atualLista[idx] = {
+          ...atualLista[idx],
+          nome: card.querySelector('.serv-nome')?.value.trim() || atualLista[idx].nome,
+          valor: Math.max(0, Number(card.querySelector('.serv-valor')?.value || 0)),
+          minutos: Math.max(5, Number(card.querySelector('.serv-minutos')?.value || atualLista[idx].minutos || 30)),
+          bonusTipo: card.querySelector('.serv-tipo')?.value === 'fixo' ? 'fixo' : 'pct',
+          bonusValor: Number(card.querySelector('.serv-extra')?.value || 0)
+        };
         salvarServicosCortes(atualLista, barbeiroId);
         indiceEditandoCorte = null;
-
-        window.NaReguaCorpo?.enviarNotificacao?.({
-          destinoPerfil: 'todos',
-          barbeiroId,
-          titulo: '📋 Catálogo atualizado',
-          mensagem: `O corte "${nome}" foi confirmado por ${formatarMoeda(valor)}.`,
-          tipo: 'padrao'
-        });
-
         renderizarBarbeiro();
       });
     });
@@ -850,8 +1435,7 @@
         const idx = Number(btn.dataset.idx);
         const atualLista = obterServicosCortes(barbeiroId);
         const alvo = atualLista[idx];
-        if (!alvo) return;
-        if (!window.confirm(`Excluir o corte "${alvo.nome}"?`)) return;
+        if (!alvo || !window.confirm(`Excluir o corte "${alvo.nome}"?`)) return;
         atualLista.splice(idx, 1);
         salvarServicosCortes(atualLista, barbeiroId);
         indiceEditandoCorte = null;
@@ -859,29 +1443,15 @@
       });
     });
 
-    document.getElementById('btnToggleLojaBarb')?.addEventListener('click', () => {
-      if (isAdmin) return;
-      if (aberta) {
-        const hist = lerJson(CHAVE_HISTORICO, []).map((h) => {
-          if (h.barbeiroId === barbeiroId && (h.statusPagamento || 'pendente') === 'pendente') {
-            return { ...h, statusPagamento: 'nao_pago' };
-          }
-          return h;
-        });
-        salvarJson(CHAVE_HISTORICO, hist);
-      }
-      window.NaReguaCorpo?.definirStatusLoja?.(barbeiroId, !aberta);
-    });
-
     document.getElementById('btnConcluirBarb')?.addEventListener('click', () => {
-      chamarOuConcluir(barbeiroId, lerFila(), promocoes);
-      renderizarBarbeiro();
+      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
     });
 
     document.getElementById('btnPularBarb')?.addEventListener('click', () => {
+      if (!bloquearCliqueDuplo()) return;
       const lista = lerFila();
       const idxs = lista
-        .map((i, k) => ((i.barbeiroId || 'barb-1') === barbeiroId ? k : -1))
+        .map((i, k) => (normId(i.barbeiroId) === barbeiroId ? k : -1))
         .filter((k) => k !== -1);
       if (idxs.length < 2) return;
       const [item] = lista.splice(idxs[0], 1);
@@ -891,28 +1461,7 @@
     });
 
     document.getElementById('btnChamarTopo')?.addEventListener('click', () => {
-      chamarOuConcluir(barbeiroId, lerFila(), promocoes);
-      renderizarBarbeiro();
-    });
-
-    document.getElementById('formAddServicoBarb')?.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const nome = document.getElementById('servNomeBarb')?.value.trim();
-      const preco = Number(document.getElementById('servPrecoBarb')?.value || 25);
-      if (!nome) return;
-      const atualCat = obterCatalogoBarbeiro(barbeiroId);
-      atualCat.push({ id: `srv-${Date.now()}`, nome, preco, minutos: 30 });
-      salvarCatalogoBarbeiro(barbeiroId, atualCat);
-
-      window.NaReguaCorpo?.enviarNotificacao?.({
-        destinoPerfil: 'todos',
-        barbeiroId,
-        titulo: '📋 Novo serviço no catálogo',
-        mensagem: `${nome} agora está disponível por ${formatarMoeda(preco)}.`,
-        tipo: 'padrao'
-      });
-
-      renderizarBarbeiro();
+      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
     });
 
     sec.querySelectorAll('[data-editar]').forEach((btn) => {
@@ -930,9 +1479,7 @@
 
     sec.querySelectorAll('[data-remover]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (cfgApp.confirmarRemoverFila !== false) {
-          if (!window.confirm('Remover este cliente da fila?')) return;
-        }
+        if (cfgApp.confirmarRemoverFila !== false && !window.confirm('Remover este cliente da fila?')) return;
         salvarFila(lerFila().filter((i) => i.clienteId !== btn.dataset.remover));
         renderizarBarbeiro();
       });
@@ -952,6 +1499,7 @@
     renderizar: renderizarBarbeiro,
     obterServicosCortes,
     obterBonusCortes: obterServicosCortes,
+    obterEstadoPausa,
     definirCatalogo: (cat) => {
       catalogoAtivo = ['fila', 'relatorio', 'gestao'].includes(cat) ? cat : 'fila';
       renderizarBarbeiro();

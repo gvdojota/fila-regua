@@ -62,8 +62,8 @@ body::before {
 
 .rodape-app,
 .rodape-dev {
-  border-top: 1px solid rgba(250, 204, 21, 0.35);
-  background: linear-gradient(90deg, rgba(20, 83, 45, 0.32), rgba(15, 23, 42, 0.95), rgba(127, 29, 29, 0.32));
+  border-top: 1.5px solid rgba(250, 204, 21, 0.45);
+  background: var(--bg-card, #0f172a);
 }
 
 @media (prefers-reduced-motion: reduce) {
