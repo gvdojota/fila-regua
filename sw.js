@@ -1,4 +1,4 @@
-const CACHE_NAME = 'naregua-v6';
+const CACHE_NAME = 'naregua-v7';
 
 self.addEventListener('install', () => self.skipWaiting());
 
