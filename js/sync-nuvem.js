@@ -328,17 +328,6 @@
           setItemOriginal.call(localStorage, chave, dados.valor);
           aplicandoDaNuvem = false;
 
-          if (chave === 'naregua_fila_v2' && atualLocal) {
-            try {
-              const antes = JSON.parse(atualLocal);
-              const depois = JSON.parse(dados.valor);
-              const sessao = JSON.parse(
-                localStorage.getItem('naregua_sessao_ativa_v2') || 'null'
-              );
-              window.NaReguaAlertasFila?.avaliar?.(antes, depois, sessao);
-            } catch (_) {}
-          }
-
           document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
           if (chave === 'naregua_fila_v2') {
             document.dispatchEvent(new CustomEvent('naregua:fila-alterada'));

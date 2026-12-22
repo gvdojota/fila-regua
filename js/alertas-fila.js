@@ -12,16 +12,33 @@
     }
   }
 
+  function normalizar(v) {
+    return String(v || '').trim().toLowerCase();
+  }
+
+  function obterSessaoAtiva() {
+    const sessao = window.NaReguaCorpo?.obterSessao?.();
+    if (sessao) return sessao;
+    try {
+      return JSON.parse(localStorage.getItem('naregua_sessao_ativa_v2') || 'null');
+    } catch (_) {
+      return null;
+    }
+  }
+
   function ehMeuRegistro(item, sessao) {
     if (!item || !sessao) return false;
-    if (sessao.id && item.clienteId === sessao.id) return true;
-    if (
-      sessao.visitante &&
-      item.visitante &&
-      sessao.nome &&
-      String(item.nome || '').trim().toLowerCase() ===
-        String(sessao.nome || '').trim().toLowerCase()
-    ) {
+
+    const idsSessao = [sessao.id, sessao.clienteId, sessao.usuario, sessao.email]
+      .map(normalizar)
+      .filter(Boolean);
+    const idsItem = [item.clienteId, item.id, item.usuario, item.email]
+      .map(normalizar)
+      .filter(Boolean);
+
+    if (idsSessao.some((id) => idsItem.includes(id))) return true;
+
+    if (sessao.nome && item.nome && normalizar(sessao.nome) === normalizar(item.nome)) {
       return true;
     }
     return false;
@@ -35,13 +52,12 @@
     if (typeof window.NaReguaCorpo?.enviarNotificacao === 'function') {
       window.NaReguaCorpo.enviarNotificacao({
         destinoPerfil: 'cliente',
-        destinoUsuario: sessao?.usuario || null,
+        destinoUsuario: sessao?.usuario || sessao?.email || null,
         barbeiroId: barbeiroId || 'Sistema',
         titulo,
         mensagem,
         tipo: 'fila'
       });
-      return;
     }
 
     window.NaReguaAlerta?.disparar?.({
@@ -53,8 +69,9 @@
   }
 
   function verificarMinhaPosicao() {
-    const sessao = window.NaReguaCorpo?.obterSessao?.();
-    if (!sessao || sessao.perfil !== 'cliente') return;
+    const sessao = obterSessaoAtiva();
+    if (!sessao) return;
+    if (sessao.perfil && sessao.perfil !== 'cliente' && !sessao.visitante) return;
 
     const fila = lerFila();
     if (!fila.length) return;
@@ -62,9 +79,9 @@
     const meuItem = fila.find((item) => ehMeuRegistro(item, sessao));
     if (!meuItem) return;
 
-    const barbeiroId = String(meuItem.barbeiroId || 'barb-1').trim().toLowerCase();
+    const barbeiroId = normalizar(meuItem.barbeiroId || 'barb-1');
     const filaBarbeiro = fila.filter(
-      (i) => String(i.barbeiroId || 'barb-1').trim().toLowerCase() === barbeiroId
+      (i) => normalizar(i.barbeiroId || 'barb-1') === barbeiroId
     );
 
     const pos = filaBarbeiro.findIndex((item) => ehMeuRegistro(item, sessao));
