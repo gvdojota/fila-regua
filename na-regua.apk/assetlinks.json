@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.gvdojota.twa",
+        "sha256_cert_fingerprints": ["7A:1D:02:7F:65:55:F7:A1:62:BF:00:6A:A2:9D:25:F0:84:77:BB:84:D2:29:3F:07:91:49:9D:F3:4C:58:8A:F3"]
+      }
+    }]
