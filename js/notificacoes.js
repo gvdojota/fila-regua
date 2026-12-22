@@ -76,6 +76,13 @@
   }
 
   async function dispararAlerta({ titulo, mensagem, tipo = 'padrao', tag = 'naregua-alerta' }) {
+    if (tipo === 'fila') {
+      const bloqueioSession = Number(sessionStorage.getItem('naregua_saiu_fila_em') || 0);
+      const bloqueioLocal = Number(localStorage.getItem('naregua_saiu_fila_em') || 0);
+      const ultimoBloqueio = Math.max(bloqueioSession, bloqueioLocal);
+      if (Date.now() - ultimoBloqueio < 15000) return;
+    }
+
     const cfg = window.NaReguaCorpo?.obterConfigApp?.() || {};
     if (cfg.notificacaoCelular === false) return;
 

@@ -79,14 +79,14 @@
   }
 
   function verificarMinhaPosicao() {
-    // Se a pessoa acabou de clicar em "Sair da fila", ignora por 5 segundos
-    const bloqueioSaida = Number(sessionStorage.getItem('naregua_saiu_fila_em') || 0);
-    if (Date.now() - bloqueioSaida < 5000) return;
+    const bloqueioSession = Number(sessionStorage.getItem('naregua_saiu_fila_em') || 0);
+    const bloqueioLocal = Number(localStorage.getItem('naregua_saiu_fila_em') || 0);
+    const ultimoBloqueio = Math.max(bloqueioSession, bloqueioLocal);
+    if (Date.now() - ultimoBloqueio < 15000) return;
 
     const sessao = obterSessaoAtiva();
     if (!sessao) return;
 
-    // Bloqueia completamente notificações para visitante ou perfis que não sejam cliente
     if (sessao.visitante === true || sessao.perfil === 'visitante') return;
     if (sessao.perfil !== 'cliente') return;
 
@@ -95,6 +95,8 @@
 
     const meuItem = fila.find((item) => ehMeuRegistro(item, sessao));
     if (!meuItem) return;
+
+    if (Number(meuItem.entrouEm || 0) <= ultimoBloqueio) return;
 
     const barbeiroId = normalizar(meuItem.barbeiroId || 'barb-1');
     const filaBarbeiro = fila.filter(
@@ -132,7 +134,7 @@
 
   function agendarVerificacao() {
     clearTimeout(timerVerificacao);
-    timerVerificacao = setTimeout(verificarMinhaPosicao, 400);
+    timerVerificacao = setTimeout(verificarMinhaPosicao, 500);
   }
 
   document.addEventListener(EVENTO_FILA, agendarVerificacao);

@@ -138,7 +138,9 @@
   }
 
   function removerDaFilaPorSessao(sessao) {
-    sessionStorage.setItem('naregua_saiu_fila_em', String(Date.now()));
+    const agora = String(Date.now());
+    sessionStorage.setItem('naregua_saiu_fila_em', agora);
+    localStorage.setItem('naregua_saiu_fila_em', agora);
 
     const filaAtual = lerFila();
     const filtrada = filaAtual.filter((item) => {
@@ -385,6 +387,7 @@
       const serv = SERVICOS.find((s) => s.id === servId) || SERVICOS[0];
 
       sessionStorage.removeItem('naregua_saiu_fila_em');
+      localStorage.removeItem('naregua_saiu_fila_em');
 
       const atual = lerFila().filter((i) => i.clienteId !== sessao.id);
       atual.push({
