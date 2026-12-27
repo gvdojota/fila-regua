@@ -58,7 +58,7 @@
         ativa: true
       }));
     }
-    return [{ id: 'padrao', nome: 'Cadeira 1 (Principal)', ativa: true }];
+    return [{ id: 'padrao', nome: 'Cadeira 01 · Principal', ativa: true }];
   }
 
   function obterServicosPorBarbeiro(barbeiroId) {
@@ -222,11 +222,14 @@
             </label>
             <label class="auth-campo">
               <span>Cadeira</span>
-              <select id="selectCadeiraVisitante">
-                ${cadeiras
-                  .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
-                  .join('')}
-              </select>
+              <div class="nr-select-wrap">
+                <select id="selectCadeiraVisitante">
+                  ${cadeiras
+                    .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
+                    .join('')}
+                </select>
+                <span class="nr-select-chevron">▼</span>
+              </div>
             </label>
 
             <div class="nr-servicos-accordion" id="acordeaoServicosVisitante">
@@ -305,7 +308,7 @@
       const nome = String(document.getElementById('inputNomeVisitante')?.value || '').trim();
       const selCad = document.getElementById('selectCadeiraVisitante');
       const cadeiraId = selCad?.value || 'padrao';
-      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 1 (Principal)';
+      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 01 · Principal';
       const servId = String(document.getElementById('selectServicoVisitante')?.value || '');
       const erroEl = document.getElementById('erroVisitanteFila');
 

@@ -130,7 +130,7 @@
         ativa: true
       }));
     }
-    return [{ id: 'padrao', nome: 'Cadeira 1 (Principal)', ativa: true }];
+    return [{ id: 'padrao', nome: 'Cadeira 01 · Principal', ativa: true }];
   }
 
   function obterBarbeiros() {
@@ -303,11 +303,14 @@
         <form id="formCheckinCliente" class="auth-form" style="margin-top:8px;">
           <label class="auth-campo">
             <span>Cadeira</span>
-            <select id="selectCadeiraCliente" ${registroAtual || bloqueada ? 'disabled' : ''}>
-              ${cadeiras
-                .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
-                .join('')}
-            </select>
+            <div class="nr-select-wrap">
+              <select id="selectCadeiraCliente" ${registroAtual || bloqueada ? 'disabled' : ''}>
+                ${cadeiras
+                  .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
+                  .join('')}
+              </select>
+              <span class="nr-select-chevron">▼</span>
+            </div>
           </label>
 
           <div class="nr-servicos-accordion" id="acordeaoServicosCliente">
@@ -505,7 +508,7 @@
 
       const selCad = document.getElementById('selectCadeiraCliente');
       const cadeiraId = selCad?.value || 'padrao';
-      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 1 (Principal)';
+      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 01 · Principal';
 
       const servId = document.getElementById('selectServicoCliente')?.value || SERVICOS[0].id;
       const serv = SERVICOS.find((s) => s.id === servId) || SERVICOS[0];
