@@ -1,5 +1,47 @@
 (function () {
-  const WHATSAPP_ADMIN = '5521976377888';
+  const PIX_API_URL = 'https://na-regua-pix-api-v1.vercel.app/api/criar-pix';
+  const VALOR_PLANO_BARBEIRO = 25.90;
+
+  function injetarEstilosFix() {
+    if (document.getElementById('nr-fix-criar-conta')) return;
+    const style = document.createElement('style');
+    style.id = 'nr-fix-criar-conta';
+    style.textContent = `
+      #nrAvisoPlanoBarbeiro {
+        padding: 10px 12px !important;
+        border-radius: 10px !important;
+        border: 1px solid rgba(74, 222, 128, 0.45) !important;
+        background: rgba(22, 163, 74, 0.14) !important;
+        margin: 10px 0 6px !important;
+        text-align: left !important;
+      }
+      #nrAvisoPlanoBarbeiro.oculto-ux {
+        display: none !important;
+      }
+      #nrCamposBarbeiroExtra {
+        display: grid !important;
+        gap: 10px !important;
+        margin: 6px 0 10px !important;
+      }
+      #nrCamposBarbeiroExtra.oculto-ux {
+        display: none !important;
+      }
+      .nr-indicacao-card {
+        padding: 10px 12px !important;
+        border-radius: 10px !important;
+        border: 1px solid rgba(212, 175, 55, 0.38) !important;
+        background: rgba(212, 175, 55, 0.08) !important;
+        display: grid !important;
+        gap: 6px !important;
+      }
+      .nr-indicacao-card small {
+        color: #facc15 !important;
+        font-size: 0.78rem !important;
+        line-height: 1.3 !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   function texto(el) {
     return (el?.textContent || '').trim().toLowerCase();
@@ -21,6 +63,10 @@
     return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
   }
 
+  function formatarMoeda(v) {
+    return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
   function abaCriarContaAtiva(corpo) {
     const authBox = corpo.querySelector('#authBox');
     if (!authBox || authBox.classList.contains('oculto')) return false;
@@ -30,13 +76,16 @@
     const abaCriar = botoes.find((b) => b.classList.contains('auth-aba') && texto(b) === 'criar conta');
     if (abaCriar) return abaCriar.classList.contains('ativa');
     return Boolean(
-      botoes.find((b) => /criar conta de cliente|solicitar conta de barbeiro/.test(texto(b)))
+      botoes.find((b) =>
+        /criar conta de cliente|solicitar conta de barbeiro|assinar plano barbeiro|pagar r\$/.test(texto(b))
+      )
     );
   }
 
   function encontrarCampo(form, regex) {
     const inputs = Array.from(form.querySelectorAll('input'));
     for (const input of inputs) {
+      if (input.closest('#nrCamposBarbeiroExtra')) continue;
       const id = (input.id || '').toLowerCase();
       const name = (input.name || '').toLowerCase();
       const placeholder = (input.placeholder || '').toLowerCase();
@@ -53,14 +102,131 @@
 
   function limparSobrasForaDoAuth(corpo) {
     const authBox = corpo.querySelector('#authBox');
-    corpo.querySelectorAll('.nr-conta-subabas, #nrCamposBarbeiroExtra').forEach((el) => {
+    corpo.querySelectorAll('.nr-conta-subabas, #nrAvisoPlanoBarbeiro, #nrCamposBarbeiroExtra').forEach((el) => {
       if (!authBox || !authBox.contains(el)) {
         el.remove();
       }
     });
   }
 
+  function esconderRestosDeComprovante(form) {
+    form.querySelectorAll('label, div, span, p, small').forEach((el) => {
+      if (el.closest('#nrAvisoPlanoBarbeiro') || el.closest('#nrCamposBarbeiroExtra')) return;
+      const t = texto(el);
+      if (
+        (t.includes('comprovante (opcional') || t === 'comprovante') &&
+        el.children.length <= 2
+      ) {
+        el.style.display = 'none';
+      }
+    });
+  }
+
+  async function gerarPixPlanoMercadoPago({ nome, usuario, barbearia, email, indicacao }) {
+    const resposta = await fetch(PIX_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        valor: VALOR_PLANO_BARBEIRO,
+        descricao: `Plano Mensal Na Régua · ${barbearia}${indicacao ? ` (Ind: ${indicacao})` : ''}`,
+        email: email || (String(usuario).includes('@') ? usuario : 'barbeiro@naregua.app'),
+        referencia: `plano-barbeiro-${String(usuario || nome || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}`
+      })
+    });
+
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) {
+      throw new Error(dados.erro || dados.message || 'Não foi possível gerar o PIX no Mercado Pago.');
+    }
+    return dados;
+  }
+
+  function abrirModalPixCadastroBarbeiro({ nome, usuario, barbearia, zap, email, indicacao }) {
+    let backdrop = document.getElementById('modalPixCadastroBarbeiro');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalPixCadastroBarbeiro';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
+    }
+
+    backdrop.innerHTML = `
+      <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Pagamento Plano Barbeiro">
+        <div class="modal-conta-topo">
+          <h2>Ativar Conta Barbeiro</h2>
+          <button type="button" id="btnFecharPixCadX" class="btn-acao-sm btn-editar">✕</button>
+        </div>
+        <div id="conteudoPixCad" style="text-align:center;padding:12px 0;">
+          <p style="margin:0 0 6px;opacity:0.9;">A gerar PIX no Mercado Pago...</p>
+          <strong style="font-size:1.25rem;color:#4ade80;">${formatarMoeda(VALOR_PLANO_BARBEIRO)} / 30 dias</strong>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('oculto');
+    const fechar = () => backdrop.classList.add('oculto');
+    backdrop.querySelector('#btnFecharPixCadX')?.addEventListener('click', fechar);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) fechar();
+    });
+
+    gerarPixPlanoMercadoPago({ nome, usuario, barbearia, email, indicacao })
+      .then((dados) => {
+        const area = backdrop.querySelector('#conteudoPixCad');
+        if (!area) return;
+
+        const imgHtml = dados.qr_code_base64
+          ? `<img src="data:image/png;base64,${dados.qr_code_base64}" alt="QR Code PIX Mercado Pago" style="width:210px;height:210px;border-radius:12px;background:#fff;padding:8px;margin:8px auto;display:block;" />`
+          : '';
+
+        area.innerHTML = `
+          <p style="margin:0 0 4px;font-size:0.9rem;opacity:0.9;">Barbearia: <strong>${barbearia}</strong></p>
+          ${indicacao ? `<p style="margin:0 0 6px;font-size:0.82rem;color:#facc15;">Indicado por: <strong>${indicacao}</strong></p>` : ''}
+          <strong style="font-size:1.35rem;color:#4ade80;display:block;margin-bottom:6px;">${formatarMoeda(VALOR_PLANO_BARBEIRO)}</strong>
+          <small style="display:block;margin-bottom:8px;opacity:0.8;">Pague com PIX para liberar 30 dias — não precisa enviar comprovante.</small>
+          ${imgHtml}
+          <label class="auth-campo" style="text-align:left;margin-top:10px;">
+            <span>PIX Copia e Cola</span>
+            <textarea id="textareaPixCad" readonly rows="3" style="width:100%;font-size:0.78rem;resize:none;padding:8px;border-radius:8px;border:1px solid var(--borda-suave);background:rgba(0,0,0,0.2);color:inherit;">${dados.qr_code || ''}</textarea>
+          </label>
+          <div class="conta-acoes-stack" style="margin-top:10px;">
+            <button type="button" id="btnCopiarPixCad" class="auth-submit">Copiar código PIX</button>
+            <button type="button" id="btnFecharPixCadBtn" class="auth-aba">Fechar</button>
+          </div>
+          <small style="display:block;margin-top:8px;opacity:0.72;">ID do pagamento: ${dados.id || '—'}</small>
+        `;
+
+        area.querySelector('#btnFecharPixCadBtn')?.addEventListener('click', fechar);
+        area.querySelector('#btnCopiarPixCad')?.addEventListener('click', async () => {
+          const btn = area.querySelector('#btnCopiarPixCad');
+          try {
+            await navigator.clipboard.writeText(dados.qr_code || '');
+            if (btn) btn.textContent = 'Código PIX copiado!';
+          } catch (_) {
+            const ta = area.querySelector('#textareaPixCad');
+            ta?.select();
+            document.execCommand?.('copy');
+            if (btn) btn.textContent = 'Código PIX copiado!';
+          }
+          setTimeout(() => {
+            if (btn) btn.textContent = 'Copiar código PIX';
+          }, 2200);
+        });
+      })
+      .catch((erro) => {
+        const area = backdrop.querySelector('#conteudoPixCad');
+        if (!area) return;
+        area.innerHTML = `
+          <p style="color:#f87171;margin:8px 0 12px;">${erro.message || 'Erro ao gerar PIX.'}</p>
+          <button type="button" id="btnFecharPixCadErro" class="auth-aba">Fechar</button>
+        `;
+        area.querySelector('#btnFecharPixCadErro')?.addEventListener('click', fechar);
+      });
+  }
+
   function aplicarTelaCriarConta() {
+    injetarEstilosFix();
+
     const corpo = document.getElementById('corpoApp');
     if (!corpo) return;
 
@@ -75,65 +241,70 @@
     const form = authBox.querySelector('#authForm');
     if (!form) return;
 
-    let subabas = form.querySelector('.nr-conta-subabas');
-    const jaMontado = Boolean(subabas);
+    esconderRestosDeComprovante(form);
 
-    if (!jaMontado) {
+    let subabas = form.querySelector('.nr-conta-subabas');
+    if (!subabas) {
       subabas = document.createElement('div');
       subabas.className = 'nr-conta-subabas';
       subabas.innerHTML = `
-        <span class="nr-conta-subabas-titulo">Tipo de conta</span>
+        <span class="nr-conta-subabas-titulo" style="display:block;margin-bottom:6px;">Tipo de conta</span>
         <div class="nr-conta-subabas-grid">
           <button type="button" class="nr-conta-subaba-btn ativa" data-tipo="cliente">Cliente</button>
           <button type="button" class="nr-conta-subaba-btn" data-tipo="barbeiro">Barbeiro</button>
         </div>
       `;
+      form.prepend(subabas);
     }
 
-    const extra = form.querySelector('#nrCamposBarbeiroExtra') || document.createElement('div');
-    extra.id = 'nrCamposBarbeiroExtra';
-    extra.className = 'nr-barbeiro-extra oculto-ux';
-    if (!extra.dataset.nrInit) {
-      extra.dataset.nrInit = '1';
+    let avisoPlano = form.querySelector('#nrAvisoPlanoBarbeiro');
+    if (!avisoPlano) {
+      avisoPlano = document.createElement('div');
+      avisoPlano.id = 'nrAvisoPlanoBarbeiro';
+      avisoPlano.className = 'oculto-ux';
+      avisoPlano.innerHTML = `
+        <strong style="color:#4ade80;display:block;font-size:0.95rem;">Plano Barbeiro · ${formatarMoeda(VALOR_PLANO_BARBEIRO)} / 30 dias</strong>
+        <small style="opacity:0.88;display:block;margin-top:2px;">Pagamento automático via PIX (Mercado Pago). Não precisa enviar comprovante.</small>
+      `;
+      subabas.insertAdjacentElement('afterend', avisoPlano);
+    } else if (avisoPlano.previousElementSibling !== subabas) {
+      subabas.insertAdjacentElement('afterend', avisoPlano);
+    }
+
+    let extra = form.querySelector('#nrCamposBarbeiroExtra');
+    if (!extra || !extra.querySelector('#nrIndicacaoId')) {
+      if (extra) extra.remove();
+      extra = document.createElement('div');
+      extra.id = 'nrCamposBarbeiroExtra';
+      extra.className = 'nr-barbeiro-extra oculto-ux';
       extra.innerHTML = `
         <label class="auth-campo">
           <span>Nome da barbearia *</span>
-          <input id="nrBarbeariaNome" type="text" placeholder="Ex: Barbearia Na Régua" />
+          <input id="nrBarbeariaNome" type="text" placeholder="Ex: Barbearia Na Régua" required />
         </label>
 
-        <label class="auth-campo">
-          <span>ID de indicação (opcional)</span>
-          <input id="nrIndicacaoId" type="text" placeholder="Ex: @barbeiro ou código" />
-        </label>
-
-        <div class="auth-campo">
-          <span>Comprovante (obrigatório para aprovação) *</span>
-          <label class="nr-file-btn" for="nrComprovanteFile">
-            <span class="nr-file-icone" aria-hidden="true">📎</span>
-            <span id="nrComprovanteNome">Anexar comprovante (imagem)</span>
+        <div class="nr-indicacao-card">
+          <label class="auth-campo" style="margin:0;">
+            <span>Quem te indicou? (opcional)</span>
+            <input id="nrIndicacaoId" type="text" placeholder="Ex: @barbeiro ou nome da barbearia" />
           </label>
-          <input id="nrComprovanteFile" class="nr-file-input-oculto" type="file" accept="image/*" />
-          <img id="nrComprovantePreview" class="nr-comprovante-preview" alt="Pré-visualização do comprovante" />
+          <small>🎁 <strong>Ganhe 1 mês grátis:</strong> a cada <strong>2 indicações</strong> concluídas, você ganha 30 dias na faixa!</small>
         </div>
       `;
     }
 
-    const btnSubmit = Array.from(form.querySelectorAll('button')).find((b) =>
-      /criar conta|solicitar conta|cadastrar|registrar/.test(texto(b))
-    );
+    const btnSubmit =
+      form.querySelector('#authSubmit') ||
+      Array.from(form.querySelectorAll('button')).find((b) =>
+        /criar conta|solicitar conta|assinar plano|pagar r\$|cadastrar|registrar/.test(texto(b))
+      );
 
-    if (!jaMontado) {
-      form.prepend(subabas);
-      if (btnSubmit && !extra.parentElement) {
-        btnSubmit.parentNode.insertBefore(extra, btnSubmit);
-      }
+    if (btnSubmit) {
+      btnSubmit.parentNode.insertBefore(extra, btnSubmit);
     }
 
     const inputBarb = extra.querySelector('#nrBarbeariaNome');
     const inputIndicacao = extra.querySelector('#nrIndicacaoId');
-    const inputComp = extra.querySelector('#nrComprovanteFile');
-    const spanCompNome = extra.querySelector('#nrComprovanteNome');
-    const imgPreview = extra.querySelector('#nrComprovantePreview');
 
     const { input: inputNome } = encontrarCampo(form, /nome completo|seu nome/);
     const { input: inputUser } = encontrarCampo(form, /usuário|usuario|user|email/);
@@ -165,38 +336,6 @@
       });
     }
 
-    let ultimoPreviewUrl = form.dataset.nrPreviewUrl || '';
-    function limparComprovante() {
-      if (inputComp) inputComp.value = '';
-      if (spanCompNome) spanCompNome.textContent = 'Anexar comprovante (imagem)';
-      if (ultimoPreviewUrl) {
-        URL.revokeObjectURL(ultimoPreviewUrl);
-        ultimoPreviewUrl = '';
-        form.dataset.nrPreviewUrl = '';
-      }
-      if (imgPreview) {
-        imgPreview.style.display = 'none';
-        imgPreview.removeAttribute('src');
-      }
-    }
-
-    if (inputComp && !inputComp.dataset.nrBound) {
-      inputComp.dataset.nrBound = '1';
-      inputComp.addEventListener('change', () => {
-        const arq = inputComp.files?.[0];
-        limparComprovante();
-        if (!arq) return;
-
-        if (spanCompNome) spanCompNome.textContent = arq.name;
-        if (imgPreview && arq.type.startsWith('image/')) {
-          ultimoPreviewUrl = URL.createObjectURL(arq);
-          form.dataset.nrPreviewUrl = ultimoPreviewUrl;
-          imgPreview.src = ultimoPreviewUrl;
-          imgPreview.style.display = 'block';
-        }
-      });
-    }
-
     function aplicarModo(tipo) {
       const modoBarbeiro = tipo === 'barbeiro';
       form.dataset.nrModo = modoBarbeiro ? 'barbeiro' : 'cliente';
@@ -204,21 +343,20 @@
       subabas.querySelectorAll('.nr-conta-subaba-btn').forEach((b) => {
         b.classList.toggle('ativa', b.dataset.tipo === tipo);
       });
+      avisoPlano.classList.toggle('oculto-ux', !modoBarbeiro);
       extra.classList.toggle('oculto-ux', !modoBarbeiro);
 
       if (inputBarb) inputBarb.required = modoBarbeiro;
-      if (inputComp) inputComp.required = modoBarbeiro;
-
       if (inputZap) inputZap.required = modoBarbeiro;
       if (spanZap) spanZap.textContent = modoBarbeiro ? 'WhatsApp *' : zapTextoOriginal;
 
       if (inputCpf) inputCpf.required = modoBarbeiro;
       if (spanCpf) spanCpf.textContent = modoBarbeiro ? 'CPF *' : cpfTextoOriginal;
 
-      if (!modoBarbeiro) limparComprovante();
-
       if (btnSubmit) {
-        btnSubmit.textContent = modoBarbeiro ? 'Solicitar Conta de Barbeiro' : textoOriginalBtn;
+        btnSubmit.textContent = modoBarbeiro
+          ? `Pagar ${formatarMoeda(VALOR_PLANO_BARBEIRO)} via PIX e Criar Conta`
+          : textoOriginalBtn;
       }
     }
 
@@ -243,9 +381,8 @@
           (inputEmailCadastro?.value?.trim() || inputUser?.value?.trim()) || 'Não informado';
         const barbearia = inputBarb?.value?.trim() || 'Não informada';
         const zap = inputZap?.value?.trim() || 'Não informado';
-        const cpf = inputCpf?.value?.trim() || 'Não informado';
-        const indicacao = inputIndicacao?.value?.trim() || 'Nenhuma';
-        const comprovante = inputComp?.files?.[0]?.name || '';
+        const email = inputEmailCadastro?.value?.trim() || '';
+        const indicacao = inputIndicacao?.value?.trim() || '';
 
         if (window.NaReguaAprovacoes?.registrarSolicitacao) {
           window.NaReguaAprovacoes.registrarSolicitacao({
@@ -253,32 +390,13 @@
             usuario,
             barbearia,
             telefone: zap,
-            comprovante
+            comprovante: indicacao
+              ? `Mercado Pago PIX · Indicado por: ${indicacao}`
+              : 'Mercado Pago PIX (Automático)'
           });
         }
 
-        const msg = [
-          'Olá GV! Acabei de solicitar minha conta de *Barbeiro* no Na Régua e aguardo aprovação:',
-          `• Nome: ${nome}`,
-          `• Usuário/E-mail: ${usuario}`,
-          `• Barbearia: ${barbearia}`,
-          `• WhatsApp: ${zap}`,
-          `• CPF: ${cpf}`,
-          `• Indicação: ${indicacao}`
-        ].join('\n');
-
-        const erroAntes = (document.getElementById('authErro')?.textContent || '').trim();
-        setTimeout(() => {
-          const authAtual = document.getElementById('authBox');
-          const erroDepois = (document.getElementById('authErro')?.textContent || '').trim();
-          if (!authAtual || authAtual.classList.contains('oculto')) return;
-          if (erroDepois && erroDepois !== erroAntes) return;
-          window.open(
-            `https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent(msg)}`,
-            '_blank',
-            'noopener,noreferrer'
-          );
-        }, 700);
+        abrirModalPixCadastroBarbeiro({ nome, usuario, barbearia, zap, email, indicacao });
       });
     }
   }

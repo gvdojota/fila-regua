@@ -142,3 +142,84 @@ body {
     gap: 6px;
   }
 }
+
+/* ===== CORREÇÃO DEFINITIVA: TELA DE LOGIN / CRIAR CONTA ===== */
+#authBox,
+#authForm,
+.auth-box,
+.auth-form,
+.auth-campo,
+.nr-conta-subabas,
+.nr-barbeiro-extra,
+#nrAvisoPlanoBarbeiro {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+#authForm input,
+#authForm select,
+#authForm textarea {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Mantém o botão do olhinho no canto direito da senha */
+#authForm .auth-olho {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  padding: 0 !important;
+  right: 8px !important;
+}
+
+/* Força Cliente e Barbeiro lado a lado (50% / 50%) */
+.nr-conta-subabas-grid {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.nr-conta-subabas-grid .nr-conta-subaba-btn {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 10px 6px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* Aviso verde sem estourar em telas pequenas */
+#nrAvisoPlanoBarbeiro {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+/* Garante exibição dos novos campos de Barbearia e Indicação */
+#nrCamposBarbeiroExtra:not(.oculto-ux) {
+  display: grid !important;
+  gap: 10px !important;
+}
+
+/* Remove completamente o campo antigo de comprovante e o input duplicado */
+#authForm input[type="file"],
+#authForm label:has(input[type="file"]),
+#authForm .nr-file-btn,
+#authForm .nr-file-input-oculto,
+#authForm input[placeholder*="obrigatório"],
+#authForm input[placeholder*="obrigatorio"] {
+  display: none !important;
+}

@@ -5,6 +5,8 @@
   const CHAVE_PIX_LOJA = 'naregua_pix_loja_v2';
   const CHAVE_CADEIRAS = 'naregua_cadeiras_v1';
 
+  const PIX_API_URL = 'https://na-regua-pix-api-v1.vercel.app/api/criar-pix';
+
   const SERVICOS_FALLBACK = [
     { id: 'corte-regua', nome: 'Corte na régua', preco: 30, minutos: 30 },
     { id: 'corte-barba', nome: 'Corte + barba', preco: 45, minutos: 45 },
@@ -188,6 +190,106 @@
     salvarFila(filtrada);
   }
 
+  async function gerarPagamentoPixMercadoPago({ valor, descricao, email, referencia }) {
+    const resposta = await fetch(PIX_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        valor: Number(valor),
+        descricao: String(descricao || 'Atendimento Na Régua'),
+        email: String(email || 'cliente@naregua.app'),
+        referencia: String(referencia || `nr-${Date.now()}`)
+      })
+    });
+
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) {
+      throw new Error(dados.erro || dados.message || 'Não foi possível gerar o PIX no Mercado Pago.');
+    }
+    return dados;
+  }
+
+  function abrirModalPixMercadoPago({ valor, descricao, email, referencia }) {
+    let backdrop = document.getElementById('modalPixMercadoPago');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalPixMercadoPago';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
+    }
+
+    backdrop.innerHTML = `
+      <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Pagamento PIX Mercado Pago">
+        <div class="modal-conta-topo">
+          <h2>PIX Automático</h2>
+          <button type="button" id="btnFecharPixMpX" class="btn-acao-sm btn-editar">✕</button>
+        </div>
+        <div id="conteudoPixMp" style="text-align:center;padding:12px 0;">
+          <p style="margin:0 0 8px;opacity:0.9;">A gerar QR Code no Mercado Pago...</p>
+          <strong>${formatarMoeda(valor)}</strong>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('oculto');
+    const fechar = () => backdrop.classList.add('oculto');
+    backdrop.querySelector('#btnFecharPixMpX')?.addEventListener('click', fechar);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) fechar();
+    });
+
+    gerarPagamentoPixMercadoPago({ valor, descricao, email, referencia })
+      .then((dados) => {
+        const area = backdrop.querySelector('#conteudoPixMp');
+        if (!area) return;
+
+        const imgHtml = dados.qr_code_base64
+          ? `<img src="data:image/png;base64,${dados.qr_code_base64}" alt="QR Code PIX Mercado Pago" style="width:210px;height:210px;border-radius:12px;background:#fff;padding:8px;margin:8px auto;display:block;" />`
+          : '';
+
+        area.innerHTML = `
+          <p style="margin:0 0 4px;font-size:0.9rem;opacity:0.9;">${descricao}</p>
+          <strong style="font-size:1.3rem;color:#4ade80;display:block;margin-bottom:8px;">${formatarMoeda(valor)}</strong>
+          ${imgHtml}
+          <label class="auth-campo" style="text-align:left;margin-top:10px;">
+            <span>PIX Copia e Cola</span>
+            <textarea id="textareaPixCopiaCola" readonly rows="3" style="width:100%;font-size:0.78rem;resize:none;padding:8px;border-radius:8px;border:1px solid var(--borda-suave);background:rgba(0,0,0,0.2);color:inherit;">${dados.qr_code || ''}</textarea>
+          </label>
+          <div class="conta-acoes-stack" style="margin-top:10px;">
+            <button type="button" id="btnCopiarPixMpModal" class="auth-submit">Copiar código PIX</button>
+            <button type="button" id="btnFecharPixMpBtn" class="auth-aba">Fechar</button>
+          </div>
+          <small style="display:block;margin-top:8px;opacity:0.75;">ID do pagamento: ${dados.id || '—'}</small>
+        `;
+
+        area.querySelector('#btnFecharPixMpBtn')?.addEventListener('click', fechar);
+        area.querySelector('#btnCopiarPixMpModal')?.addEventListener('click', async () => {
+          const btn = area.querySelector('#btnCopiarPixMpModal');
+          try {
+            await navigator.clipboard.writeText(dados.qr_code || '');
+            if (btn) btn.textContent = 'Código PIX copiado!';
+          } catch (_) {
+            const ta = area.querySelector('#textareaPixCopiaCola');
+            ta?.select();
+            document.execCommand?.('copy');
+            if (btn) btn.textContent = 'Código PIX copiado!';
+          }
+          setTimeout(() => {
+            if (btn) btn.textContent = 'Copiar código PIX';
+          }, 2200);
+        });
+      })
+      .catch((erro) => {
+        const area = backdrop.querySelector('#conteudoPixMp');
+        if (!area) return;
+        area.innerHTML = `
+          <p style="color:#f87171;margin:8px 0 12px;">${erro.message || 'Erro ao gerar PIX.'}</p>
+          <button type="button" id="btnFecharPixMpErro" class="auth-aba">Fechar</button>
+        `;
+        area.querySelector('#btnFecharPixMpErro')?.addEventListener('click', fechar);
+      });
+  }
+
   function renderizarCardPlanoCliente(sessao, barbeiroObj, aberta) {
     if (!sessao?.nome || !window.NaReguaFinanceiro?.obterResumoCliente) return '';
     window.NaReguaFinanceiro?.verificarAlertasVencimento?.(barbeiroObj.id, aberta);
@@ -225,7 +327,10 @@
         </div>
         ${
           resumo.totalPendente > 0
-            ? `<button type="button" id="btnCopiarPixPlanoCliente" class="btn-chamar" style="margin-top:10px;width:100%;">Copiar PIX para pagar</button>`
+            ? `<div style="display:grid;gap:8px;margin-top:10px;">
+                 <button type="button" id="btnGerarPixMpPlano" class="auth-submit" data-valor-plano="${resumo.totalPendente}">Gerar PIX Mercado Pago (${formatarMoeda(resumo.totalPendente)})</button>
+                 <button type="button" id="btnCopiarPixPlanoCliente" class="btn-chamar" style="width:100%;">Copiar chave PIX da loja</button>
+               </div>`
             : ''
         }
       </article>
@@ -251,6 +356,7 @@
             class="nr-servico-card ${s.id === idAtivo ? 'ativo' : ''}"
             data-servico-cliente-id="${s.id}"
             data-servico-nome="${s.nome}"
+            data-servico-preco="${s.preco}"
             data-servico-meta="${formatarMoeda(s.preco)} · ~${s.minutos} min"
             ${desabilitado ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}
           >
@@ -372,7 +478,7 @@
             <button type="button" id="btnBaixarQrCliente" class="btn-acao-sm btn-editar">Baixar QR</button>
           </div>
         </div>
-        <p>Pague rápido escaneando o QR Code ou copiando a chave abaixo.</p>
+        <p>Pague rápido escaneando o QR Code, copiando a chave ou gerando um PIX automático pelo Mercado Pago.</p>
         <div class="cliente-pix-box">
           <canvas id="canvasQrClienteCheckin" width="220" height="220" class="cliente-pix-qr"></canvas>
           <img
@@ -386,6 +492,9 @@
             ${pix.tipo ? `<small style="display:block;color:var(--texto-secundario);">Tipo: ${pix.tipo}</small>` : ''}
             <span class="cliente-pix-chave" id="pixChaveTexto">${pix.chave || 'Chave não cadastrada'}</span>
             <button type="button" id="btnCopiarPix" class="btn-chamar">Copiar chave PIX</button>
+            <button type="button" id="btnGerarPixMercadoPago" class="auth-submit" style="margin-top:8px;width:100%;">
+              Gerar PIX Mercado Pago
+            </button>
           </div>
         </div>
       </article>
@@ -446,6 +555,31 @@
       renderizarCliente();
     });
 
+    document.getElementById('btnGerarPixMpPlano')?.addEventListener('click', (ev) => {
+      const valorPlano = Number(ev.currentTarget?.dataset?.valorPlano || 0);
+      if (valorPlano <= 0) return;
+      abrirModalPixMercadoPago({
+        valor: valorPlano,
+        descricao: `Acerto de conta · ${barbeiroObj.nome}`,
+        email: sessao?.email || 'cliente@naregua.app',
+        referencia: `plano-${barbeiroObj.id}-${sessao?.id || Date.now()}`
+      });
+    });
+
+    document.getElementById('btnGerarPixMercadoPago')?.addEventListener('click', () => {
+      const servId = hiddenServ?.value || servicoPadrao.id;
+      const servObj = registroAtual
+        ? { nome: registroAtual.servicoNome, preco: Number(registroAtual.preco || 30) }
+        : SERVICOS.find((s) => s.id === servId) || servicoPadrao;
+
+      abrirModalPixMercadoPago({
+        valor: Number(servObj.preco || 30),
+        descricao: `${servObj.nome} · ${barbeiroObj.nome}`,
+        email: sessao?.email || 'cliente@naregua.app',
+        referencia: `corte-${barbeiroObj.id}-${sessao?.id || Date.now()}`
+      });
+    });
+
     document.getElementById('btnCopiarPixPlanoCliente')?.addEventListener('click', async () => {
       const btn = document.getElementById('btnCopiarPixPlanoCliente');
       const textoCopiar = payloadQr || pix.chave;
@@ -457,7 +591,7 @@
         if (btn) btn.textContent = 'Copie abaixo';
       }
       setTimeout(() => {
-        if (btn) btn.textContent = 'Copiar PIX para pagar';
+        if (btn) btn.textContent = 'Copiar chave PIX da loja';
       }, 2000);
     });
 
@@ -767,6 +901,7 @@
 
   window.NaReguaCliente = {
     renderizar: renderizarCliente,
+    gerarPixMercadoPago: abrirModalPixMercadoPago,
     definirCatalogo: (cat) => {
       catalogoAtivo = cat === 'fila' ? 'fila' : 'checkin';
       renderizarCliente();
