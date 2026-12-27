@@ -1,6 +1,4 @@
 (function () {
-  const WHATSAPP_ADMIN = '5521976377888';
-
   function texto(el) {
     return (el?.textContent || '').trim().toLowerCase();
   }
@@ -26,56 +24,11 @@
     return Boolean(btnEntrar && !btnCriar);
   }
 
-  function criarCtaBarbearia(corpo) {
-    const cta = document.createElement('div');
-    cta.className = 'nr-cta-barbearia-box';
-    cta.innerHTML = `
-      <strong>Quer ter o app na sua barbearia?</strong>
-      <span>Crie sua conta de barbeiro, envie o comprovante e aguarde a aprovação de 30 dias.</span>
-      <div class="nr-cta-acoes">
-        <button type="button" class="btn-primary nr-btn-ir-barbeiro">Criar conta de barbeiro</button>
-        <a
-          class="nr-btn-zap-cta"
-          target="_blank"
-          rel="noopener noreferrer"
-          href="https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent('Olá GV! Quero ter o Na Régua na minha barbearia.')}"
-        >
-          Falar no WhatsApp
-        </a>
-      </div>
-    `;
-
-    cta.querySelector('.nr-btn-ir-barbeiro')?.addEventListener('click', () => {
-      const abaCriar = Array.from(corpo.querySelectorAll('button')).find(
-        (b) => texto(b) === 'criar conta'
-      );
-      if (abaCriar) abaCriar.click();
-
-      setTimeout(() => {
-        const subabaBarb = corpo.querySelector('.nr-conta-subaba-btn[data-tipo="barbeiro"]');
-        if (subabaBarb) subabaBarb.click();
-        corpo.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 150);
-    });
-
-    return cta;
-  }
-
   function organizarTelaEntrar(corpo) {
-    // Limpa subabas de Criar Conta
+    // Limpa subabas de Criar Conta e remove o card "Quer ter o app na sua barbearia?"
     corpo.querySelectorAll('.nr-conta-subabas').forEach((el) => el.remove());
     corpo.querySelectorAll('#nrCamposBarbeiroExtra').forEach((el) => el.classList.add('oculto-ux'));
-
-    const btnVisitante = Array.from(corpo.querySelectorAll('button')).find(
-      (b) => texto(b).includes('entrar como visitante')
-    );
-    const boxLogin =
-      btnVisitante?.closest('.auth-box, .cartao-corpo') ||
-      corpo.querySelector('.auth-box, .cartao-corpo');
-
-    if (boxLogin && !corpo.querySelector('.nr-cta-barbearia-box')) {
-      boxLogin.appendChild(criarCtaBarbearia(corpo));
-    }
+    corpo.querySelectorAll('.nr-cta-barbearia-box').forEach((el) => el.remove());
   }
 
   function organizarTelaCriarConta(corpo) {
