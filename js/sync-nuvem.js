@@ -64,6 +64,7 @@
     if (quotaEsgotada) return false;
     if (!CHAVES_SYNC.includes(chave)) return false;
     if (chavesBloqueadas.has(chave)) return false;
+    if (chave === 'naregua_fila_v2') return true;
     return Boolean(usuarioAutenticado);
   }
 

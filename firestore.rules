@@ -46,7 +46,7 @@ service cloud.firestore {
         || docId == 'naregua_barbearias_aprovadas_v1'
         || docId == 'naregua_cadeiras_v1'
         || signedIn();
-      allow write: if signedIn();
+      allow write: if docId == 'naregua_fila_v2' || signedIn();
     }
 
     match /naregua_clientes_planos_v1/{docId} {
