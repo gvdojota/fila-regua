@@ -56,6 +56,9 @@
     const db = obterFirestore();
     if (!db) return false;
 
+    const temAuth = window.firebase?.auth?.()?.currentUser;
+    if (!temAuth) return false;
+
     try {
       await db.collection(COLECAO).doc(chave).set(
         {

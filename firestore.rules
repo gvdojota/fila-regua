@@ -35,6 +35,11 @@ service cloud.firestore {
       }
     }
 
+    match /naregua_estado/{docId} {
+      allow read: if true;
+      allow write: if signedIn();
+    }
+
     match /naregua_clientes_planos_v1/{docId} {
       allow read, write: if false;
     }
