@@ -24,6 +24,7 @@
   const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
 
   const CHAVES_LEITURA_PUBLICA = [
+    'naregua_contas_v2',
     'naregua_fila_v2',
     'naregua_status_loja_v2',
     'naregua_store_status_v2',
@@ -35,7 +36,6 @@
   ];
 
   const CHAVES_AUTENTICADAS = [
-    'naregua_contas_v2',
     'naregua_clientes_planos_v1',
     'naregua_solicitacoes_barbeiro_v1',
     CHAVE_EXCLUIDAS,
@@ -63,7 +63,6 @@
     if (quotaEsgotada) return false;
     if (!CHAVES_SYNC.includes(chave)) return false;
     if (chavesBloqueadas.has(chave)) return false;
-    if (CHAVES_LEITURA_PUBLICA.includes(chave)) return true;
     return Boolean(usuarioAutenticado);
   }
 
