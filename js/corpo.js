@@ -1429,16 +1429,26 @@
       const uidFirebase = cred?.user?.uid || contaExistente?.firebaseUid || null;
       const ehAdmin = uidFirebase === ADMIN_UID_FIREBASE;
 
+      let perfilFirestore = null;
+      if (logouNoFirebase && uidFirebase && window.NaReguaSync?.db) {
+        try {
+          const docUser = await window.NaReguaSync.db.collection('usuarios').doc(uidFirebase).get();
+          if (docUser.exists && docUser.data()?.perfil) {
+            perfilFirestore = String(docUser.data().perfil).trim().toLowerCase();
+          }
+        } catch (_) {}
+      }
+
       const contaFinal = contaExistente || {
         id: uidFirebase || `usr-${Date.now()}`,
         nome: ehAdmin ? 'Admin Master' : emailLogin.split('@')[0],
         usuario: normalizarUsuario(emailLogin.split('@')[0]),
         email: emailLogin,
-        perfil: ehAdmin ? 'admin' : 'cliente',
-        barbeiroId: null
+        perfil: ehAdmin ? 'admin' : (perfilFirestore || 'cliente'),
+        barbeiroId: perfilFirestore === 'barbeiro' ? normalizarUsuario(emailLogin.split('@')[0]) : null
       };
 
-      const perfilFinal = ehAdmin ? 'admin' : (contaFinal.perfil || 'cliente');
+      const perfilFinal = ehAdmin ? 'admin' : (perfilFirestore || contaFinal.perfil || 'cliente');
 
       if (perfilFinal === 'barbeiro') {
         const val = normalizarContaValidade(contaFinal);
