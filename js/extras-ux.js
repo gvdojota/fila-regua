@@ -1,7 +1,7 @@
 (function () {
   const CHAVE_PWA_FECHADO = 'naregua_pwa_banner_fechado_v1';
   const CHAVE_NOTIF_FECHADO = 'naregua_notif_card_fechado_v1';
-  const LINK_APK = './na-regua.apk'; // Troque pelo link direto do seu APK se hospedar fora
+  const LINK_APK = 'https://github.com/gvdojota/fila-regua/releases/download/v1.0.0/na-regua.apk';
   const DEV_FEEDBACK = 'Desenvolvido por Gustavo Davi · Quer o app na barbearia? Feedback ou suporte';
   const DEV_WHATSAPP_EXIBICAO = '(21) 97637-7888';
   const DEV_WHATSAPP_LINK =
@@ -107,6 +107,8 @@
         }
         const a = document.createElement('a');
         a.href = LINK_APK;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
         a.download = 'na-regua.apk';
         document.body.appendChild(a);
         a.click();
