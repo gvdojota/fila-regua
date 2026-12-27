@@ -131,6 +131,8 @@
     try {
       const contas = window.NaReguaCorpo?.lerContas?.() || [];
       let alterou = false;
+      let contaAprovada = null;
+
       const atualizadas = contas.map((c) => {
         if (
           c &&
@@ -139,7 +141,7 @@
         ) {
           alterou = true;
           const barbId = normalizar(c.barbeiroId || item.usuario);
-          return {
+          contaAprovada = {
             ...c,
             perfil: 'barbeiro',
             barbeiroId: barbId,
@@ -148,11 +150,33 @@
             aprovadaEm: agora,
             expiraEm
           };
+          return contaAprovada;
         }
         return c;
       });
+
       if (alterou && window.NaReguaCorpo?.salvarContas) {
         window.NaReguaCorpo.salvarContas(atualizadas);
+      }
+
+      // Grava automaticamente em usuarios/{uid} no Firestore
+      const uid = contaAprovada?.firebaseUid || contaAprovada?.id;
+      if (uid && window.NaReguaSync?.db) {
+        window.NaReguaSync.db
+          .collection('usuarios')
+          .doc(String(uid))
+          .set(
+            {
+              email: contaAprovada.email || '',
+              usuario: contaAprovada.usuario || item.usuario,
+              perfil: 'barbeiro',
+              barbeiroId: contaAprovada.barbeiroId || normalizar(item.usuario),
+              barbearia: contaAprovada.barbearia || item.barbearia || '',
+              expiraEm
+            },
+            { merge: true }
+          )
+          .catch(() => {});
       }
     } catch (_) {}
 
