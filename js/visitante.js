@@ -122,6 +122,8 @@
             type="button"
             class="nr-servico-card ${s.id === ativoId ? 'ativo' : ''}"
             data-servico-id="${s.id}"
+            data-servico-nome="${s.nome}"
+            data-servico-meta="${formatarMoeda(s.preco)} · ~${s.minutos} min"
           >
             <span class="nr-servico-nome">${s.nome}</span>
             <span class="nr-servico-meta">${formatarMoeda(s.preco)} · ~${s.minutos} min</span>
@@ -148,6 +150,7 @@
     const barbPadrao = alvoBarb && alvoBarb.id ? alvoBarb : listaBarbeiros[0];
     const cadeiras = obterCadeirasAtivas(barbPadrao.id);
     const servicosIniciais = obterServicosPorBarbeiro(barbPadrao.id);
+    const servicoPadrao = servicosIniciais[0] || SERVICOS_FALLBACK[0];
     const filaCompleta = lerFila();
     const filaBarbeiro = filaCompleta.filter(
       (i) => String(i.barbeiroId || '').trim().toLowerCase() === String(barbPadrao.id).trim().toLowerCase()
@@ -176,10 +179,10 @@
       <article class="cartao-corpo">
         <div class="cliente-topo-info">
           <h2 style="margin:0;">Modo Visitante · Check-in</h2>
-          <button type="button" id="btnTrocarBarbeariaVisitante" data-acao="trocar-id" aria-label="Trocar barbearia">
-            <span>📍</span>
+          <button type="button" id="btnTrocarBarbeariaVisitante" class="nr-btn-trocar-barb" data-acao="trocar-id" aria-label="Trocar barbearia">
+            <span class="nr-trocar-ico">📍</span>
             <span>Trocar barbearia</span>
-            <span>⇄</span>
+            <span class="nr-trocar-seta">⇄</span>
           </button>
         </div>
         <p>Escolha a cadeira e o corte para entrar na fila em poucos segundos.</p>
@@ -225,13 +228,21 @@
                   .join('')}
               </select>
             </label>
-            <div class="auth-campo">
-              <span>Serviço / Corte</span>
-              <div id="nrServicosGrid" class="nr-servicos-grid">
-                ${renderizarCardsServicos(servicosIniciais, servicosIniciais[0]?.id)}
+
+            <div class="nr-servicos-accordion" id="acordeaoServicosVisitante">
+              <button type="button" class="nr-servicos-toggle" id="btnToggleServicosVisitante" aria-expanded="false">
+                <div class="nr-servicos-toggle-info">
+                  <span class="nr-servicos-toggle-titulo">Serviço / Corte</span>
+                  <span class="nr-servicos-toggle-resumo" id="resumoServicoVisitante">${servicoPadrao.nome} · ${formatarMoeda(servicoPadrao.preco)} · ~${servicoPadrao.minutos} min</span>
+                </div>
+                <span class="nr-servicos-chevron">▼</span>
+              </button>
+              <div class="nr-servicos-corpo" id="nrServicosGrid">
+                ${renderizarCardsServicos(servicosIniciais, servicoPadrao.id)}
               </div>
-              <input type="hidden" id="selectServicoVisitante" value="${servicosIniciais[0]?.id || ''}" />
+              <input type="hidden" id="selectServicoVisitante" value="${servicoPadrao.id}" />
             </div>
+
             <div id="erroVisitanteFila" class="auth-erro"></div>
             <button type="submit" class="auth-submit">Adicionar nome na fila</button>
           </form>
@@ -240,16 +251,32 @@
       </article>
     `;
 
+    const acordeao = document.getElementById('acordeaoServicosVisitante');
+    const btnToggle = document.getElementById('btnToggleServicosVisitante');
+    const resumo = document.getElementById('resumoServicoVisitante');
     const grid = document.getElementById('nrServicosGrid');
     const hiddenInput = document.getElementById('selectServicoVisitante');
+
+    btnToggle?.addEventListener('click', () => {
+      const aberto = acordeao?.classList.toggle('aberto');
+      btnToggle.setAttribute('aria-expanded', String(Boolean(aberto)));
+    });
+
     if (grid && hiddenInput) {
       grid.querySelectorAll('.nr-servico-card').forEach((btn) => {
         btn.addEventListener('click', () => {
           const sid = String(btn.dataset.servicoId || '');
+          const sNome = btn.dataset.servicoNome || '';
+          const sMeta = btn.dataset.servicoMeta || '';
           hiddenInput.value = sid;
           grid.querySelectorAll('.nr-servico-card').forEach((c) => {
             c.classList.toggle('ativo', c === btn);
           });
+          if (resumo) {
+            resumo.textContent = `${sNome} · ${sMeta}`;
+          }
+          acordeao?.classList.remove('aberto');
+          btnToggle?.setAttribute('aria-expanded', 'false');
         });
       });
     }

@@ -238,6 +238,8 @@
             type="button"
             class="nr-servico-card ${s.id === idAtivo ? 'ativo' : ''}"
             data-servico-cliente-id="${s.id}"
+            data-servico-nome="${s.nome}"
+            data-servico-meta="${formatarMoeda(s.preco)} · ~${s.minutos} min"
             ${desabilitado ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}
           >
             <span class="nr-servico-nome">${s.nome}</span>
@@ -257,6 +259,7 @@
     const totalEspera = filaBarbeiro.length;
     const tempoEstimado = filaBarbeiro.reduce((acc, item) => acc + Math.max(5, Number(item.minutos || 30)), 0);
     const cadeiras = obterCadeirasAtivas(barbeiroObj.id);
+    const servicoPadrao = SERVICOS[0] || SERVICOS_FALLBACK[0];
 
     sec.innerHTML = `
       ${cardPlanoHtml}
@@ -264,10 +267,10 @@
       <article class="cartao-corpo">
         <div class="cliente-topo-info">
           <h2 style="margin:0;">Check-in · ${barbeiroObj.nome}</h2>
-          <button type="button" id="btnTrocarBarbearia" data-acao="trocar-id" aria-label="Trocar barbearia">
-            <span>📍</span>
+          <button type="button" id="btnTrocarBarbearia" class="nr-btn-trocar-barb" data-acao="trocar-id" aria-label="Trocar barbearia">
+            <span class="nr-trocar-ico">📍</span>
             <span>Trocar barbearia</span>
-            <span>⇄</span>
+            <span class="nr-trocar-seta">⇄</span>
           </button>
         </div>
         <p style="margin-top:6px;">
@@ -307,13 +310,20 @@
             </select>
           </label>
 
-          <div class="auth-campo">
-            <span>Serviço</span>
-            <div id="nrServicosGridCliente" class="nr-servicos-grid">
-              ${renderizarCardsServicosCliente(SERVICOS, SERVICOS[0]?.id, Boolean(registroAtual || bloqueada))}
+          <div class="nr-servicos-accordion" id="acordeaoServicosCliente">
+            <button type="button" class="nr-servicos-toggle" id="btnToggleServicosCliente" aria-expanded="false" ${registroAtual || bloqueada ? 'disabled' : ''}>
+              <div class="nr-servicos-toggle-info">
+                <span class="nr-servicos-toggle-titulo">Serviço / Corte</span>
+                <span class="nr-servicos-toggle-resumo" id="resumoServicoCliente">${servicoPadrao.nome} · ${formatarMoeda(servicoPadrao.preco)} · ~${servicoPadrao.minutos} min</span>
+              </div>
+              <span class="nr-servicos-chevron">▼</span>
+            </button>
+            <div class="nr-servicos-corpo" id="nrServicosGridCliente">
+              ${renderizarCardsServicosCliente(SERVICOS, servicoPadrao.id, Boolean(registroAtual || bloqueada))}
             </div>
-            <input type="hidden" id="selectServicoCliente" value="${SERVICOS[0]?.id || ''}" />
+            <input type="hidden" id="selectServicoCliente" value="${servicoPadrao.id}" />
           </div>
+
           ${
             registroAtual
               ? `
@@ -366,15 +376,33 @@
       </article>
     `;
 
+    const acordeaoServ = document.getElementById('acordeaoServicosCliente');
+    const btnToggleServ = document.getElementById('btnToggleServicosCliente');
+    const resumoServ = document.getElementById('resumoServicoCliente');
     const gridServ = document.getElementById('nrServicosGridCliente');
     const hiddenServ = document.getElementById('selectServicoCliente');
+
+    if (btnToggleServ && !registroAtual && !bloqueada) {
+      btnToggleServ.addEventListener('click', () => {
+        const aberto = acordeaoServ?.classList.toggle('aberto');
+        btnToggleServ.setAttribute('aria-expanded', String(Boolean(aberto)));
+      });
+    }
+
     if (gridServ && hiddenServ && !registroAtual && !bloqueada) {
       gridServ.querySelectorAll('.nr-servico-card').forEach((btn) => {
         btn.addEventListener('click', () => {
           hiddenServ.value = String(btn.dataset.servicoClienteId || '');
+          const sNome = btn.dataset.servicoNome || '';
+          const sMeta = btn.dataset.servicoMeta || '';
           gridServ.querySelectorAll('.nr-servico-card').forEach((c) => {
             c.classList.toggle('ativo', c === btn);
           });
+          if (resumoServ) {
+            resumoServ.textContent = `${sNome} · ${sMeta}`;
+          }
+          acordeaoServ?.classList.remove('aberto');
+          btnToggleServ?.setAttribute('aria-expanded', 'false');
         });
       });
     }

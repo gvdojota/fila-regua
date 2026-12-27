@@ -56,3 +56,127 @@
 .nr-menu-item {
   text-align: left;
 }
+/* =========================================================
+   BOTÃO "TROCAR BARBEARIA" PREMIUM
+   ========================================================= */
+.nr-btn-trocar-barb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 10px;
+  margin: 6px 0 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 78, 59, 0.35));
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #ecfdf5;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.15);
+  transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.nr-btn-trocar-barb:hover {
+  transform: translateY(-1px);
+  border-color: rgba(52, 211, 153, 0.8);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(6, 78, 59, 0.48));
+}
+
+.nr-btn-trocar-barb:active {
+  transform: scale(0.98);
+}
+
+.nr-btn-trocar-barb .nr-trocar-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.22);
+  font-size: 0.85rem;
+}
+
+.nr-btn-trocar-barb .nr-trocar-seta {
+  margin-left: 2px;
+  color: #34d399;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+/* =========================================================
+   SUB-ABA / ACORDEÃO DE SERVIÇOS (MINIMIZÁVEL)
+   ========================================================= */
+.nr-servicos-accordion {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.nr-servicos-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: none;
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.nr-servicos-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nr-servicos-toggle-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nr-servicos-toggle-titulo {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.nr-servicos-toggle-resumo {
+  font-size: 0.78rem;
+  color: #34d399;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nr-servicos-chevron {
+  font-size: 0.85rem;
+  color: #94a3b8;
+  transition: transform 0.25s ease;
+  flex-shrink: 0;
+}
+
+.nr-servicos-accordion.aberto .nr-servicos-chevron {
+  transform: rotate(180deg);
+  color: #34d399;
+}
+
+.nr-servicos-corpo {
+  padding: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nr-servicos-accordion:not(.aberto) .nr-servicos-corpo {
+  display: none;
+}
