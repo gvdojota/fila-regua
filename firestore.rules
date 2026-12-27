@@ -36,7 +36,16 @@ service cloud.firestore {
     }
 
     match /naregua_estado/{docId} {
-      allow read: if true;
+      allow read: if docId == 'naregua_lojas_publicas_v1'
+        || docId == 'naregua_fila_v2'
+        || docId == 'naregua_status_loja_v2'
+        || docId == 'naregua_store_status_v2'
+        || docId == 'naregua_pix_barbeiros_v1'
+        || docId == 'naregua_pix_loja_v2'
+        || docId == 'naregua_pix_por_barbearia_v1'
+        || docId == 'naregua_barbearias_aprovadas_v1'
+        || docId == 'naregua_cadeiras_v1'
+        || signedIn();
       allow write: if signedIn();
     }
 

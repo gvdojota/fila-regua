@@ -55,7 +55,14 @@
     const conta = contas.find(
       (c) => c && c.perfil === 'barbeiro' && String(c.barbeiroId || c.id || '').trim().toLowerCase() === id
     );
-    if (!conta) return false;
+    if (!conta) {
+      const publicas = lerJson('naregua_lojas_publicas_v1', []);
+      const pub = (Array.isArray(publicas) ? publicas : []).find(
+        (b) => b && String(b.id || '').trim().toLowerCase() === id
+      );
+      if (!pub) return false;
+      return Boolean(pub.suspensa) || (Number(pub.expiraEm) > 0 && Date.now() >= Number(pub.expiraEm));
+    }
     return Boolean(conta.suspensa) || (Number(conta.expiraEm) > 0 && Date.now() >= Number(conta.expiraEm));
   }
 
@@ -135,15 +142,20 @@
 
   function obterBarbeiros() {
     const contas = window.NaReguaCorpo?.lerContas?.() || [];
-    return contas
+    const deContas = contas
       .filter((c) => c && c.perfil === 'barbeiro')
       .map((c) => ({
         id: String(c.barbeiroId || c.id || '').trim().toLowerCase(),
-        nome: c.nome || c.usuario || 'Barbeiro',
+        nome: c.barbearia || c.nome || c.usuario || 'Barbeiro',
         expiraEm: Number(c.expiraEm) || 0,
         suspensa: Boolean(c.suspensa) || (Number(c.expiraEm) > 0 && Date.now() >= Number(c.expiraEm))
       }))
       .filter((b) => b.id);
+
+    if (deContas.length) return deContas;
+
+    const publicas = lerJson('naregua_lojas_publicas_v1', []);
+    return (Array.isArray(publicas) ? publicas : []).filter((b) => b && b.id);
   }
 
   function formatarMoeda(v) {

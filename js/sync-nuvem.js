@@ -24,7 +24,7 @@
   const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
 
   const CHAVES_LEITURA_PUBLICA = [
-    'naregua_contas_v2',
+    'naregua_lojas_publicas_v1',
     'naregua_fila_v2',
     'naregua_status_loja_v2',
     'naregua_store_status_v2',
@@ -36,6 +36,7 @@
   ];
 
   const CHAVES_AUTENTICADAS = [
+    'naregua_contas_v2',
     'naregua_clientes_planos_v1',
     'naregua_solicitacoes_barbeiro_v1',
     CHAVE_EXCLUIDAS,
@@ -253,6 +254,28 @@
     timersUpload.set(chave, novoTimer);
   }
 
+  function atualizarLojasPublicas(contasRaw) {
+    try {
+      const contas = JSON.parse(contasRaw || '[]');
+      if (!Array.isArray(contas)) return;
+      const lojasPublicas = contas
+        .filter((c) => c && c.perfil === 'barbeiro')
+        .map((c) => ({
+          id: String(c.barbeiroId || c.id || '').trim().toLowerCase(),
+          nome: c.barbearia || c.nome || c.usuario || 'Barbearia',
+          expiraEm: Number(c.expiraEm) || 0,
+          suspensa: Boolean(c.suspensa) || (Number(c.expiraEm) > 0 && Date.now() >= Number(c.expiraEm))
+        }))
+        .filter((b) => b.id);
+
+      const serializada = JSON.stringify(lojasPublicas);
+      aplicandoDaNuvem = true;
+      setItemOriginal.call(localStorage, 'naregua_lojas_publicas_v1', serializada);
+      aplicandoDaNuvem = false;
+      subirParaNuvem('naregua_lojas_publicas_v1', serializada);
+    } catch (_) {}
+  }
+
   function forcarSyncContas() {
     const atual = localStorage.getItem('naregua_contas_v2');
     if (!atual) return;
@@ -267,8 +290,10 @@
       setItemOriginal.call(localStorage, 'naregua_contas_v2', serializada);
       aplicandoDaNuvem = false;
       subirParaNuvem('naregua_contas_v2', serializada);
+      atualizarLojasPublicas(serializada);
     } catch (_) {
       subirParaNuvem('naregua_contas_v2', atual);
+      atualizarLojasPublicas(atual);
     }
   }
 
@@ -281,6 +306,9 @@
     if (anterior === novoValor) return;
 
     subirParaNuvem(chave, novoValor);
+    if (chave === 'naregua_contas_v2') {
+      atualizarLojasPublicas(novoValor);
+    }
   };
 
   function iniciarListener(chave) {
@@ -327,6 +355,7 @@
               aplicandoDaNuvem = true;
               setItemOriginal.call(localStorage, chave, res.valor);
               aplicandoDaNuvem = false;
+              atualizarLojasPublicas(res.valor);
               document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
             }
             if (res.precisaSubir) {
@@ -372,6 +401,12 @@
       usuarioAutenticado = user || null;
       chavesBloqueadas.clear();
       sincronizarListenersPorSessao();
+      if (usuarioAutenticado) {
+        const contasAtuais = localStorage.getItem('naregua_contas_v2');
+        if (contasAtuais) {
+          atualizarLojasPublicas(contasAtuais);
+        }
+      }
       document.dispatchEvent(
         new CustomEvent('naregua:auth-alterado', { detail: { user: usuarioAutenticado } })
       );
