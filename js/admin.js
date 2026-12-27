@@ -169,7 +169,7 @@
                           </span>
                           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                             ${D.badgeSyncFirebase(c)}
-                            ${c.bloqueadaManual || c.suspensa ? `<span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(239,68,68,0.20);color:#f87171;border:1px solid rgba(248,113,113,0.65);">Bloqueada</span>` : ''}
+                            ${c.bloqueadaManual || c.suspensa ? `<span class="nr-badge nr-badge-erro">Bloqueada</span>` : ''}
                           </div>
                         </div>
                         <button
@@ -184,10 +184,10 @@
                       ${
                         menuContaAberto
                           ? `
-                        <div style="${D.estiloDropdownMenu()}">
-                          <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-ver-dados-conta="${D.escaparHtml(c.id)}">📄 Ver / Editar dados</button>
-                          <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-adm-reset-senha="${D.escaparHtml(c.id)}">🔑 Trocar senha</button>
-                          ${podeExcluirConta ? `<button type="button" class="btn-acao-sm btn-remover" style="text-align:left;" data-del-conta="${D.escaparHtml(c.id)}">🗑️ Excluir</button>` : ''}
+                        <div class="nr-dropdown-menu">
+                          <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-ver-dados-conta="${D.escaparHtml(c.id)}">📄 Ver / Editar dados</button>
+                          <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-adm-reset-senha="${D.escaparHtml(c.id)}">🔑 Trocar senha</button>
+                          ${podeExcluirConta ? `<button type="button" class="btn-acao-sm btn-remover nr-menu-item" data-del-conta="${D.escaparHtml(c.id)}">🗑️ Excluir</button>` : ''}
                         </div>
                       `
                           : ''
@@ -247,7 +247,7 @@
                           <span style="display:block;font-size:0.84rem;opacity:0.85;margin-top:2px;">${D.escaparHtml(nomeResponsavel)}</span>
                           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                             ${D.badgeSyncFirebase(c)}
-                            <span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${val.bg};color:${val.color};border:1px solid ${val.border};">${val.texto}</span>
+                            <span class="${val.classeBadge}">${val.texto}</span>
                           </div>
                         </div>
                         <button
@@ -262,10 +262,10 @@
                       ${
                         menuContaAberto
                           ? `
-                        <div style="${D.estiloDropdownMenu()}">
-                          <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-ver-dados-conta="${D.escaparHtml(c.id)}">📄 Ver / Editar dados</button>
-                          <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-adm-reset-senha="${D.escaparHtml(c.id)}">🔑 Trocar senha</button>
-                          <button type="button" class="btn-acao-sm btn-remover" style="text-align:left;" data-del-barb="${D.escaparHtml(b.id)}">🗑️ Excluir</button>
+                        <div class="nr-dropdown-menu">
+                          <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-ver-dados-conta="${D.escaparHtml(c.id)}">📄 Ver / Editar dados</button>
+                          <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-adm-reset-senha="${D.escaparHtml(c.id)}">🔑 Trocar senha</button>
+                          <button type="button" class="btn-acao-sm btn-remover nr-menu-item" data-del-barb="${D.escaparHtml(b.id)}">🗑️ Excluir</button>
                         </div>
                       `
                           : ''
@@ -315,10 +315,10 @@
                       <div style="min-width:0;flex:1;">
                         <strong style="display:block;font-size:1.05rem;font-weight:800;color:#fff;line-height:1.25;">${D.escaparHtml(nomeBarbearia)}</strong>
                         ${nomeResponsavel && nomeResponsavel !== nomeBarbearia ? `<span style="display:block;font-size:0.82rem;opacity:0.8;margin-top:2px;">${D.escaparHtml(nomeResponsavel)}</span>` : ''}
-                        <span style="display:inline-block;margin-top:6px;padding:2px 9px;border-radius:6px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.4);color:#facc15;font-size:0.8rem;font-weight:700;letter-spacing:0.3px;">ID: ${D.escaparHtml(b.id)}</span>
+                        <span class="nr-tag-id">ID: ${D.escaparHtml(b.id)}</span>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                           ${D.badgeSyncFirebase(b.conta)}
-                          <span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${val.bg};color:${val.color};border:1px solid ${val.border};">${val.texto}</span>
+                          <span class="${val.classeBadge}">${val.texto}</span>
                           <span class="subfiltro-chip ${!val.suspensa && aberta ? 'ativo' : ''}">${val.suspensa ? 'Inativa' : aberta ? 'Aberta' : 'Fechada'}</span>
                         </div>
                       </div>
@@ -334,13 +334,13 @@
                     ${
                       menuAberto
                         ? `
-                      <div style="${D.estiloDropdownMenu()}">
-                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-ver-dados-conta="${D.escaparHtml(b.conta.id)}">📄 Ver / Editar dados</button>
-                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-gerir-cadeiras="${D.escaparHtml(b.id)}" data-gerir-cadeiras-nome="${D.escaparHtml(nomeBarbearia)}">💺 Cadeiras</button>
-                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-adm-reset-senha="${D.escaparHtml(b.conta.id)}">🔑 Trocar senha</button>
-                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-copiar-url-barb="${D.escaparHtml(b.id)}">🔗 Copiar link</button>
-                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-edit-barb="${D.escaparHtml(b.id)}">✏️ Renomear</button>
-                        <button type="button" class="btn-acao-sm btn-remover" style="text-align:left;" data-del-barb="${D.escaparHtml(b.id)}">🗑️ Excluir</button>
+                      <div class="nr-dropdown-menu">
+                        <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-ver-dados-conta="${D.escaparHtml(b.conta.id)}">📄 Ver / Editar dados</button>
+                        <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-gerir-cadeiras="${D.escaparHtml(b.id)}" data-gerir-cadeiras-nome="${D.escaparHtml(nomeBarbearia)}">💺 Cadeiras</button>
+                        <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-adm-reset-senha="${D.escaparHtml(b.conta.id)}">🔑 Trocar senha</button>
+                        <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-copiar-url-barb="${D.escaparHtml(b.id)}">🔗 Copiar link</button>
+                        <button type="button" class="btn-acao-sm btn-editar nr-menu-item" data-edit-barb="${D.escaparHtml(b.id)}">✏️ Renomear</button>
+                        <button type="button" class="btn-acao-sm btn-remover nr-menu-item" data-del-barb="${D.escaparHtml(b.id)}">🗑️ Excluir</button>
                       </div>
                     `
                         : ''
@@ -422,7 +422,7 @@
                     <div class="painel-item-topo">
                       <div style="min-width:0;flex:1;">
                         <strong style="display:block;font-size:1.02rem;color:#fff;">${D.escaparHtml(ind.nome)}</strong>
-                        <span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.4);color:#facc15;font-size:0.78rem;font-weight:700;">ID: ${D.escaparHtml(ind.barbeiroId)}</span>
+                        <span class="nr-tag-id">ID: ${D.escaparHtml(ind.barbeiroId)}</span>
                       </div>
                       <span class="subfiltro-chip ${ind.prontoParaBonus ? 'ativo' : ''}">${ind.pendentesCount}/2 indicações</span>
                     </div>
@@ -465,11 +465,11 @@
                     <div class="painel-item-topo" style="align-items:flex-start;gap:10px;">
                       <div style="min-width:0;flex:1;">
                         <strong style="display:block;font-size:1.05rem;font-weight:800;color:#fff;line-height:1.25;">${D.escaparHtml(b.nome)}</strong>
-                        <span style="display:inline-block;margin-top:4px;padding:2px 9px;border-radius:6px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.4);color:#facc15;font-size:0.8rem;font-weight:700;letter-spacing:0.3px;">ID: ${D.escaparHtml(b.id)}</span>
+                        <span class="nr-tag-id">ID: ${D.escaparHtml(b.id)}</span>
                       </div>
                       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
                         ${D.badgeSyncFirebase(b.conta)}
-                        <span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:${val.bg};color:${val.color};border:1px solid ${val.border};">${val.texto}</span>
+                        <span class="${val.classeBadge}">${val.texto}</span>
                       </div>
                     </div>
                     <span style="display:block;margin-top:10px;font-size:0.84rem;opacity:0.85;">Vencimento: ${vencTexto}</span>

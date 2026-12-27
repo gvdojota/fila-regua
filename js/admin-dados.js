@@ -184,12 +184,8 @@
 
   function badgeSyncFirebase(conta) {
     return isContaFirebase(conta)
-      ? `<span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">● Firebase</span>`
-      : `<span style="padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(239,68,68,0.18);color:#f87171;border:1px solid rgba(248,113,113,0.5);">● Só local / Pendente</span>`;
-  }
-
-  function estiloDropdownMenu() {
-    return 'position:absolute;right:10px;top:44px;z-index:999;min-width:200px;background:#0b1912;border:1px solid rgba(255,255,255,0.22);border-radius:12px;padding:6px;display:grid;gap:4px;box-shadow:0 16px 36px rgba(0,0,0,0.75);';
+      ? `<span class="nr-badge nr-badge-ok">● Firebase</span>`
+      : `<span class="nr-badge nr-badge-erro">● Só local / Pendente</span>`;
   }
 
   function garantirValidadeBarbeiro(conta) {
@@ -216,9 +212,8 @@
         diasRestantes,
         suspensa: true,
         alerta: true,
+        classeBadge: 'nr-badge nr-badge-erro',
         texto: conta?.bloqueadaManual ? 'Bloqueada' : 'Vencida (0d)',
-        bg: 'rgba(239,68,68,0.20)',
-        color: '#f87171',
         border: 'rgba(248,113,113,0.65)'
       };
     }
@@ -228,9 +223,8 @@
         diasRestantes,
         suspensa: false,
         alerta: true,
+        classeBadge: 'nr-badge nr-badge-alerta',
         texto: `Vence em ${diasRestantes}d`,
-        bg: 'rgba(250,204,21,0.18)',
-        color: '#facc15',
         border: 'rgba(250,204,21,0.55)'
       };
     }
@@ -239,9 +233,8 @@
       diasRestantes,
       suspensa: false,
       alerta: false,
+      classeBadge: 'nr-badge nr-badge-ok',
       texto: `${diasRestantes}d restantes`,
-      bg: 'rgba(22,163,74,0.16)',
-      color: '#4ade80',
       border: 'rgba(74,222,128,0.45)'
     };
   }
@@ -334,7 +327,6 @@
     obterBarbeariaMaisFrequentada,
     aplicarExclusaoESalvar,
     badgeSyncFirebase,
-    estiloDropdownMenu,
     garantirValidadeBarbeiro,
     obterStatusValidade,
     renovarValidade30Dias,

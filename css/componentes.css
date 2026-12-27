@@ -1,0 +1,58 @@
+/* Badges de status */
+.nr-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+.nr-badge-ok {
+  background: rgba(22, 163, 74, 0.18);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+}
+.nr-badge-alerta {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.55);
+}
+.nr-badge-erro {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+/* Tag de ID da barbearia */
+.nr-tag-id {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  color: #facc15;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+/* Menu dropdown (3 pontinhos) */
+.nr-dropdown-menu {
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  z-index: 999;
+  min-width: 200px;
+  background: #0b1912;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.75);
+}
+
+.nr-menu-item {
+  text-align: left;
+}
