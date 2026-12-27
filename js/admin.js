@@ -6,6 +6,7 @@
   const CHAVE_BACKUP_META = 'naregua_backup_meta_v2';
   const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
   const CHAVE_AUDITORIA = 'naregua_admin_auditoria_v1';
+  const CHAVE_CADEIRAS = 'naregua_cadeiras_v1';
 
   const DIAS_VALIDADE = 30;
   const MS_DIA = 24 * 60 * 60 * 1000;
@@ -37,6 +38,141 @@
     try {
       localStorage.setItem(chave, JSON.stringify(valor));
     } catch (_) {}
+  }
+
+  function lerMapaCadeiras() {
+    const mapa = lerJson(CHAVE_CADEIRAS, {});
+    return mapa && typeof mapa === 'object' ? mapa : {};
+  }
+
+  function salvarMapaCadeiras(mapa) {
+    salvarJson(CHAVE_CADEIRAS, mapa && typeof mapa === 'object' ? mapa : {});
+    document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
+  }
+
+  function obterCadeirasBarbearia(barbeiroId) {
+    const id = normalizarId(barbeiroId);
+    if (!id) return [];
+    const mapa = lerMapaCadeiras();
+    const lista = Array.isArray(mapa[id]) ? mapa[id] : [];
+    return lista.map((c) => ({
+      id: String(c.id || '').trim(),
+      nome: String(c.nome || 'Cadeira').trim(),
+      ativa: c.ativa !== false
+    }));
+  }
+
+  function abrirModalCadeiras(barbId, barbNome) {
+    const id = normalizarId(barbId);
+    if (!id) return;
+    let backdrop = document.getElementById('modalCadeirasAdmin');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalCadeirasAdmin';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
+    }
+
+    const fechar = () => backdrop.classList.add('oculto');
+
+    const renderizarModal = () => {
+      const cadeiras = obterCadeirasBarbearia(id);
+      backdrop.innerHTML = `
+        <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Cadeiras da barbearia">
+          <div class="modal-conta-topo">
+            <h2>Cadeiras · ${escaparHtml(barbNome || id)}</h2>
+            <button type="button" id="btnFecharCadX" class="btn-acao-sm btn-editar">✕</button>
+          </div>
+          <p style="font-size:0.84rem;opacity:0.85;margin-top:4px;">
+            Cadastre quantas cadeiras esta barbearia tiver. Elas aparecerão no Check-in apenas como <strong>Cadeira</strong>.
+          </p>
+          <form id="formNovaCadeiraAdmin" class="auth-form" style="margin-top:10px;">
+            <label class="auth-campo">
+              <span>Nome da cadeira / profissional</span>
+              <input type="text" id="inputNomeCadeiraAdmin" required placeholder="ex: Cadeira 1 · João" />
+            </label>
+            <button type="submit" class="auth-submit">Adicionar cadeira</button>
+          </form>
+
+          <ul class="painel-lista" style="margin-top:14px;">
+            ${
+              cadeiras.length
+                ? cadeiras
+                    .map(
+                      (c) => `
+                  <li class="painel-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div>
+                      <strong>${escaparHtml(c.nome)}</strong>
+                      <span style="display:block;font-size:0.78rem;color:${c.ativa ? '#4ade80' : '#f87171'};">
+                        ${c.ativa ? 'Ativa no Check-in' : 'Desativada'}
+                      </span>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn-acao-sm btn-editar" data-toggle-cad="${escaparHtml(c.id)}">
+                        ${c.ativa ? 'Desativar' : 'Ativar'}
+                      </button>
+                      <button type="button" class="btn-acao-sm btn-remover" data-del-cad="${escaparHtml(c.id)}">
+                        Excluir
+                      </button>
+                    </div>
+                  </li>
+                `
+                    )
+                    .join('')
+                : '<li class="painel-item"><span>Nenhuma cadeira cadastrada ainda (usará a cadeira padrão da barbearia).</span></li>'
+            }
+          </ul>
+          <div class="conta-acoes-stack" style="margin-top:14px;">
+            <button type="button" id="btnFecharCad" class="auth-aba">Fechar</button>
+          </div>
+        </div>
+      `;
+
+      backdrop.querySelector('#btnFecharCadX')?.addEventListener('click', fechar);
+      backdrop.querySelector('#btnFecharCad')?.addEventListener('click', fechar);
+
+      backdrop.querySelector('#formNovaCadeiraAdmin')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const nome = backdrop.querySelector('#inputNomeCadeiraAdmin')?.value.trim();
+        if (!nome) return;
+        const mapa = lerMapaCadeiras();
+        const atual = Array.isArray(mapa[id]) ? mapa[id] : [];
+        atual.push({ id: `cad-${Date.now()}`, nome, ativa: true });
+        mapa[id] = atual;
+        salvarMapaCadeiras(mapa);
+        registrarAuditoria('cadeira', `Cadeira "${nome}" adicionada em ${id}`);
+        renderizarModal();
+      });
+
+      backdrop.querySelectorAll('[data-toggle-cad]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.toggleCad;
+          const mapa = lerMapaCadeiras();
+          mapa[id] = (Array.isArray(mapa[id]) ? mapa[id] : []).map((c) =>
+            String(c.id) === String(cid) ? { ...c, ativa: !(c.ativa !== false) } : c
+          );
+          salvarMapaCadeiras(mapa);
+          renderizarModal();
+        });
+      });
+
+      backdrop.querySelectorAll('[data-del-cad]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.delCad;
+          if (!window.confirm('Excluir esta cadeira?')) return;
+          const mapa = lerMapaCadeiras();
+          mapa[id] = (Array.isArray(mapa[id]) ? mapa[id] : []).filter((c) => String(c.id) !== String(cid));
+          salvarMapaCadeiras(mapa);
+          renderizarModal();
+        });
+      });
+    };
+
+    renderizarModal();
+    backdrop.classList.remove('oculto');
+    backdrop.onclick = (ev) => {
+      if (ev.target === backdrop) fechar();
+    };
   }
 
   function registrarAuditoria(acao, detalhe) {
@@ -915,6 +1051,7 @@
                         ? `
                       <div style="${estiloDropdownMenu()}">
                         <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-ver-dados-conta="${escaparHtml(b.conta.id)}">📄 Ver / Editar dados</button>
+                        <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-gerir-cadeiras="${escaparHtml(b.id)}" data-gerir-cadeiras-nome="${escaparHtml(nomeBarbearia)}">💺 Cadeiras</button>
                         <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-adm-reset-senha="${escaparHtml(b.conta.id)}">🔑 Trocar senha</button>
                         <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-copiar-url-barb="${escaparHtml(b.id)}">🔗 Copiar link</button>
                         <button type="button" class="btn-acao-sm btn-editar" style="text-align:left;" data-edit-barb="${escaparHtml(b.id)}">✏️ Renomear</button>
@@ -1399,6 +1536,17 @@
       });
     });
 
+    sec.querySelectorAll('[data-gerir-cadeiras]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const id = normalizarId(btn.dataset.gerirCadeiras);
+        const nome = btn.dataset.gerirCadeirasNome || id;
+        menuAbertoBarbId = null;
+        renderizarAdmin();
+        abrirModalCadeiras(id, nome);
+      });
+    });
+
     document.getElementById('formCriarBarbeiroAdmin')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const nome = document.getElementById('novoBarbNome')?.value.trim();
@@ -1595,6 +1743,7 @@
   window.NaReguaAdmin = {
     renderizar: renderizarAdmin,
     obterStatusValidade,
+    obterCadeiras: obterCadeirasBarbearia,
     definirCatalogo: (cat) => {
       catalogoAtivo = ['admin', 'relatorio', 'suporte'].includes(cat) ? cat : 'admin';
       renderizarAdmin();

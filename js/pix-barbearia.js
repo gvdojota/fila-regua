@@ -108,10 +108,13 @@
     try {
       const url = new URL(window.location.href);
       const qId =
-        url.searchParams.get('id') || url.searchParams.get('barbeiro') || '';
+        url.searchParams.get('id') ||
+        url.searchParams.get('barbearia') ||
+        url.searchParams.get('barbeiro') ||
+        '';
       if (qId) return qId;
       const hash = String(url.hash || '');
-      const m = hash.match(/(?:^|[#&])(?:id|barbeiro)=([^&]+)/i);
+      const m = hash.match(/(?:^|[#&])(?:id|barbearia|barbeiro)=([^&]+)/i);
       return m ? decodeURIComponent(m[1]) : '';
     } catch (_) {
       return '';
@@ -471,28 +474,42 @@
           <button type="button" class="btn-acao-sm btn-editar btn-baixar-qr-pix" ${payload ? '' : 'disabled'}>Baixar QR PIX</button>
           ${
             payload
-              ? '<button type="button" class="btn-acao-sm btn-editar btn-copiar-chave-pix">Copiar PIX</button>'
+              ? '<button type="button" class="btn-acao-sm btn-editar btn-copiar-chave-pix">Copiar código PIX</button>'
               : ''
           }
         </div>
       </div>
 
       <div class="pix-grid-padrao">
-        <div class="pix-qr-painel">
-          <canvas class="canvas-qr-pix-barbeiro" width="220" height="220"></canvas>
-          <span class="fila-card-meta">
-            ${payload ? 'QR Code gerado da chave PIX cadastrada' : 'Cadastre a chave PIX para gerar o QR Code'}
-          </span>
+        <div class="pix-qr-painel ${payload ? 'com-qr' : ''}">
+          ${
+            payload
+              ? `
+                <div class="pix-qr-canvas-wrap">
+                  <canvas class="canvas-qr-pix-barbeiro" width="200" height="200"></canvas>
+                </div>
+                <span class="fila-card-meta" style="color:#4ade80;font-weight:700;">QR Code ativo e pronto para uso</span>
+              `
+              : `
+                <div class="pix-qr-placeholder">
+                  <div>
+                    <div style="font-size:1.8rem;margin-bottom:4px;">📱</div>
+                    <strong>Sem chave PIX</strong>
+                    <span>Preencha a chave abaixo para gerar o QR Code</span>
+                  </div>
+                </div>
+              `
+          }
         </div>
 
-        <form class="form-pix-barbeiro auth-form">
+        <form class="form-pix-barbeiro auth-form" style="margin-top:12px;">
           <label class="auth-campo">
             <span>URL própria da barbearia</span>
             <input type="text" readonly value="${escapar(urlPropia)}" />
           </label>
 
           <label class="auth-campo">
-            <span>Cadastrar chave PIX (CPF, CNPJ, telefone, e-mail ou aleatória)</span>
+            <span>Chave PIX (CPF, CNPJ, telefone, e-mail ou aleatória)</span>
             <input class="pix-input-chave" type="text" value="${escapar(dados.chave)}" placeholder="Digite sua chave PIX" required />
           </label>
 
@@ -523,7 +540,9 @@
     `;
 
     const canvas = container.querySelector('.canvas-qr-pix-barbeiro');
-    desenharQrCanvas(canvas, payload);
+    if (canvas && payload) {
+      desenharQrCanvas(canvas, payload);
+    }
 
     const btnCopiarLink = container.querySelector('.btn-copiar-link-id');
     btnCopiarLink?.addEventListener('click', () =>
@@ -532,14 +551,14 @@
 
     const btnBaixarQr = container.querySelector('.btn-baixar-qr-pix');
     btnBaixarQr?.addEventListener('click', () => {
-      if (!payload) return;
+      if (!payload || !canvas) return;
       baixarQrCanvas(canvas, `qrcode-pix-${idKey}.png`);
     });
 
     const btnCopiar = container.querySelector('.btn-copiar-chave-pix');
     if (btnCopiar && payload) {
       btnCopiar.addEventListener('click', () =>
-        copiarTexto(payload, btnCopiar, 'Copiar PIX')
+        copiarTexto(payload, btnCopiar, 'Copiar código PIX')
       );
     }
 

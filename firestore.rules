@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isBarberOwner(shopId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().data.role in ['barbeiro', 'dono', 'admin']
+        && userDoc().data.barbershopId == shopId;
+    }
+
+    match /users/{uid} {
+      allow read, update: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'cliente';
+    }
+
+    match /barbershops/{shopId} {
+      allow read: if true;
+      allow write: if isBarberOwner(shopId);
+
+      match /queue/{ticketId} {
+        allow read: if true;
+        allow create: if !isBarberOwner(shopId)
+          || request.resource.data.barbershopId == shopId;
+        allow update, delete: if isBarberOwner(shopId);
+      }
+    }
+
+    match /naregua_clientes_planos_v1/{docId} {
+      allow read, write: if false;
+    }
+
+    match /naregua_contas_v2/{docId} {
+      allow read, write: if signedIn() && request.auth.uid == docId;
+    }
+
+    match /naregua_contas_excluidas_v1/{docId} {
+      allow read, write: if false;
+    }
+
+    match /naregua_solicitacoes_barbeiro_v1/{docId} {
+      allow read, write: if false;
+    }
+  }
+}

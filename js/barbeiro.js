@@ -37,50 +37,10 @@
   let filtroPgtoHist = 'todos';
   let travaAcao = false;
 
-  function injetarEstilosAnimacao() {
-    if (document.getElementById('nr-barbeiro-anim-css')) return;
-    const style = document.createElement('style');
-    style.id = 'nr-barbeiro-anim-css';
-    style.textContent = `
-      @keyframes nrFloat {
-        0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-6px); }
-      }
-      @keyframes nrSnip {
-        0%, 100% { transform: rotate(-10deg) scale(1); }
-        50% { transform: rotate(12deg) scale(1.08); }
-      }
-      @keyframes nrPulseSoft {
-        0%, 100% { transform: scale(1); opacity: 0.92; }
-        50% { transform: scale(1.06); opacity: 1; }
-      }
-      .nr-cadeira-anim-livre {
-        display: inline-block;
-        font-size: 2.3rem;
-        line-height: 1;
-        margin-bottom: 6px;
-        animation: nrFloat 2.6s ease-in-out infinite;
-        filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35));
-      }
-      .nr-cadeira-anim-ocupada {
-        display: inline-block;
-        font-size: 2.3rem;
-        line-height: 1;
-        margin-bottom: 6px;
-        animation: nrSnip 1.1s ease-in-out infinite;
-        filter: drop-shadow(0 6px 14px rgba(74,222,128,0.28));
-      }
-      .nr-proximo-badge-anim {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        animation: nrPulseSoft 1.8s ease-in-out infinite;
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
   function lerJson(chave, fallback) {
+    if (window.NaReguaDB?.lerCacheLocal) {
+      return window.NaReguaDB.lerCacheLocal(chave, fallback);
+    }
     try {
       const raw = localStorage.getItem(chave);
       return raw ? JSON.parse(raw) : fallback;
@@ -90,6 +50,10 @@
   }
 
   function salvarJson(chave, valor) {
+    if (window.NaReguaDB?.salvar) {
+      window.NaReguaDB.salvar(chave, valor);
+      return;
+    }
     try {
       localStorage.setItem(chave, JSON.stringify(valor));
     } catch (_) {}
@@ -105,6 +69,26 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function pegarIniciais(nome) {
+    const partes = String(nome || 'CL').trim().split(/\s+/).filter(Boolean);
+    if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
+    return String(partes[0] || 'CL').slice(0, 2).toUpperCase();
+  }
+
+  function mostrarToast(msg) {
+    let el = document.getElementById('nrbToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'nrbToast';
+      el.className = 'nrb-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('visivel');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove('visivel'), 2200);
   }
 
   function obterEstadoPausa(barbeiroId) {
@@ -157,7 +141,6 @@
     });
 
     if (!badge) return;
-
     badge.classList.remove('aberta', 'fechada', 'pausa');
 
     if (pausaState.pausada) {
@@ -247,6 +230,7 @@
       });
       fechar();
       renderizarBarbeiro();
+      mostrarToast('Barbearia em pausa.');
     };
 
     backdrop.querySelectorAll('[data-escolher-motivo]').forEach((btn) => {
@@ -470,6 +454,7 @@
     });
     salvarJson(CHAVE_HISTORICO, hist.slice(0, 300));
     renderizarBarbeiro();
+    mostrarToast(`Atendimento de ${removido.nome} concluído!`);
   }
 
   function abrirModalFinalizarAtendimento(barbeiroId, clienteAtual, promocoes, promosCliente) {
@@ -615,8 +600,7 @@
         ${
           listaServicosAberta
             ? `
-          <p style="margin-top:8px;">Edite, aplique descontos ou exclua os cortes da sua barbearia.</p>
-          <div class="painel-lista">
+          <div class="nrb-fila-lista">
             ${
               servicosCortes.length
                 ? servicosCortes
@@ -632,26 +616,21 @@
                       const editando = indiceEditandoCorte === idx;
 
                       return `
-                  <div class="fila-card-item" data-serv-idx="${idx}" style="${temDesconto ? 'border-color:rgba(74,222,128,0.55);' : ''}">
-                    <div class="fila-card-topo" style="justify-content:space-between;width:100%;">
-                      <div>
-                        <span class="fila-card-pos">#${idx + 1}</span>
-                        <span class="fila-card-nome">${escaparHtml(corte.nome)}</span>
+                  <div class="nrb-serv-card ${temDesconto ? 'desconto' : ''}" data-serv-idx="${idx}">
+                    <div class="nrb-serv-topo">
+                      <div style="min-width:0;flex:1;">
+                        <div class="nrb-serv-nome">#${idx + 1} · ${escaparHtml(corte.nome)}</div>
+                        <div class="nrb-serv-meta">Base: ${formatarMoeda(corte.valor)} · ~${corte.minutos || 30} min · ${bonusLabel}</div>
                       </div>
-                      ${
-                        temDesconto
-                          ? `<span style="padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:800;background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">Desconto ativo</span>`
-                          : ''
-                      }
-                    </div>
-                    <div class="fila-card-meta">
-                      Base: <strong>${formatarMoeda(corte.valor)}</strong> · ~${corte.minutos || 30} min · ${bonusLabel} · Final:
-                      <strong style="${temDesconto ? 'color:#4ade80;' : ''}">${formatarMoeda(finalValor)}</strong>
+                      <div class="nrb-serv-valor">
+                        <strong>${formatarMoeda(finalValor)}</strong>
+                        ${temDesconto ? `<span>Desconto ativo</span>` : ''}
+                      </div>
                     </div>
                     ${
                       editando
                         ? `
-                      <div class="auth-form" style="margin-top:8px;">
+                      <div class="auth-form" style="margin-top:4px;">
                         <label class="auth-campo">
                           <span>Nome do corte</span>
                           <input type="text" class="serv-nome" value="${escaparHtml(corte.nome)}" />
@@ -679,14 +658,14 @@
                             <input type="number" step="1" min="-90" max="500" class="serv-extra" value="${Number(corte.bonusValor || 0)}" />
                           </label>
                         </div>
-                        <div class="fila-card-acoes">
+                        <div class="nrb-fila-acoes">
                           <button type="button" class="btn-chamar btn-salvar-serv" data-idx="${idx}">✓ Confirmar</button>
                           <button type="button" class="btn-acao-sm btn-editar btn-cancelar-serv">Cancelar</button>
                         </div>
                       </div>
                     `
                         : `
-                      <div class="fila-card-acoes">
+                      <div class="nrb-fila-acoes">
                         <button type="button" class="btn-acao-sm btn-editar btn-editar-serv" data-idx="${idx}">Editar</button>
                         <button type="button" class="btn-acao-sm btn-remover btn-excluir-serv" data-idx="${idx}">Excluir</button>
                       </div>
@@ -696,7 +675,7 @@
                 `;
                     })
                     .join('')
-                : '<p style="margin-top:10px;">Nenhum corte cadastrado. Clique em <strong>+ Novo corte</strong> para criar.</p>'
+                : '<div class="nrb-fila-vazia">Nenhum corte cadastrado. Clique em <strong>+ Novo corte</strong> para criar.</div>'
             }
           </div>
         `
@@ -741,7 +720,7 @@
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pendente' ? 'ativo' : ''}" data-rel-filtro="pendente">Pendente</button>
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'nao_pago' ? 'ativo' : ''}" data-rel-filtro="nao_pago">Não pago</button>
             </div>
-            <ul class="painel-lista">
+            <div class="nrb-fila-lista">
               ${
                 histFiltrado.length
                   ? histFiltrado
@@ -756,26 +735,34 @@
                             : h.tipoPlano === 'semanal'
                               ? ' · Semanal'
                               : '';
+                        const dataCurta = h.concluidoEm
+                          ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+                          : '';
                         return `
-                    <li class="painel-item" style="border-color:${st.border};">
-                      <div class="painel-item-topo">
-                        <span>${h.concluidoEm ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span>
-                        <span style="padding:3px 9px;border-radius:999px;font-weight:800;font-size:0.74rem;background:${st.bg};color:${st.color};border:1px solid ${st.border};">${st.label}</span>
+                    <div class="nrb-fila-row" style="border-color:${st.border};">
+                      <div class="nrb-fila-row-topo">
+                        <div class="nrb-avatar">${pegarIniciais(h.clienteNome)}</div>
+                        <div class="nrb-fila-info">
+                          <div class="nrb-fila-nome">${escaparHtml(h.clienteNome)}${tagPlano}</div>
+                          <div class="nrb-fila-sub">${dataCurta} · ${escaparHtml(h.servicoNome)}</div>
+                        </div>
+                        <div class="nrb-fila-preco">
+                          <strong>${formatarMoeda(h.preco)}</strong>
+                          <span style="color:${st.color};font-weight:700;">${st.label}</span>
+                        </div>
                       </div>
-                      <strong>${escaparHtml(h.clienteNome)}${tagPlano}</strong>
-                      <span>${escaparHtml(h.servicoNome)} · ${formatarMoeda(h.preco)}${h.descontoPct ? ` (${h.descontoPct}% OFF)` : ''}</span>
-                      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                      <div class="nrb-fila-acoes">
                         <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pago" style="background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.45);">Pago</button>
                         <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="pendente" style="background:rgba(250,204,21,0.16);color:#facc15;border:1px solid rgba(250,204,21,0.45);">Pendente</button>
                         <button type="button" class="btn-acao-sm" data-set-pag="${hId}" data-status="nao_pago" style="background:rgba(239,68,68,0.18);color:#f87171;border:1px solid rgba(248,113,113,0.45);">Não pago</button>
                       </div>
-                    </li>
+                    </div>
                   `;
                       })
                       .join('')
-                  : '<li class="painel-item"><span>Nenhum atendimento neste filtro.</span></li>'
+                  : '<div class="nrb-fila-vazia">Nenhum atendimento neste filtro.</div>'
               }
-            </ul>
+            </div>
           </article>`,
         ligarPlanos: null
       };
@@ -794,7 +781,6 @@
     const pausaState = obterEstadoPausa(id);
 
     return `
-      <!-- CABEÇALHO DA GESTÃO (acima das subabas) -->
       <article class="cartao-corpo" style="padding:12px 14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <h2 style="margin:0;font-size:1.05rem;">Minha Barbearia</h2>
@@ -852,25 +838,25 @@
               </label>
               <button type="submit" class="auth-submit">Salvar desconto individual</button>
             </form>
-            <ul class="painel-lista">
+            <div class="nrb-fila-lista">
               ${
                 promosCliente.length
                   ? promosCliente
                       .map(
                         (p) => `
-                    <li class="painel-item" style="border-color:rgba(74,222,128,0.45);">
+                    <div class="nrb-fila-row" style="border-color:rgba(74,222,128,0.45);">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                         <strong>${escaparHtml(p.cliente)}</strong>
                         <button type="button" class="btn-acao-sm btn-remover" data-rm-promo-cli="${p.id}">Remover</button>
                       </div>
-                      <span style="color:#4ade80;">${p.descontoPct}% OFF · ${escaparHtml(p.motivo || 'Desconto VIP')}</span>
-                    </li>
+                      <span style="color:#4ade80;font-size:0.84rem;">${p.descontoPct}% OFF · ${escaparHtml(p.motivo || 'Desconto VIP')}</span>
+                    </div>
                   `
                       )
                       .join('')
-                  : '<li class="painel-item"><span>Nenhum desconto individual ativo.</span></li>'
+                  : '<div class="nrb-fila-vazia">Nenhum desconto individual ativo.</div>'
               }
-            </ul>
+            </div>
           `
               : `
             <h2>Promoções em cortes</h2>
@@ -880,40 +866,42 @@
                 <span>Nome da promoção</span>
                 <input type="text" id="promoTituloBarb" required placeholder="ex: Corte na régua sexta" />
               </label>
-              <label class="auth-campo">
-                <span>Alvo</span>
-                <select id="promoAlvoBarb">
-                  <option value="cortes">Cortes e combos</option>
-                  <option value="combo">Apenas Corte + Barba</option>
-                  <option value="barba">Apenas Barba</option>
-                  <option value="todos">Todos os serviços</option>
-                </select>
-              </label>
-              <label class="auth-campo">
-                <span>Desconto (%)</span>
-                <input type="number" id="promoPctBarb" min="1" max="90" value="15" required />
-              </label>
+              <div class="pix-linha-dupla">
+                <label class="auth-campo">
+                  <span>Alvo</span>
+                  <select id="promoAlvoBarb">
+                    <option value="cortes">Cortes e combos</option>
+                    <option value="combo">Corte + Barba</option>
+                    <option value="barba">Barba</option>
+                    <option value="todos">Todos</option>
+                  </select>
+                </label>
+                <label class="auth-campo">
+                  <span>Desconto (%)</span>
+                  <input type="number" id="promoPctBarb" min="1" max="90" value="15" required />
+                </label>
+              </div>
               <button type="submit" class="auth-submit">Salvar promoção</button>
             </form>
-            <ul class="painel-lista">
+            <div class="nrb-fila-lista">
               ${
                 promocoes.length
                   ? promocoes
                       .map(
                         (p) => `
-                    <li class="painel-item" style="border-color:rgba(74,222,128,0.45);">
+                    <div class="nrb-fila-row" style="border-color:rgba(74,222,128,0.45);">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                         <strong>${escaparHtml(p.titulo)}</strong>
                         <button type="button" class="btn-acao-sm btn-remover" data-rm-promo="${p.id}">Remover</button>
                       </div>
-                      <span style="color:#4ade80;">${p.descontoPct}% OFF · Alvo: ${escaparHtml(p.alvo)}</span>
-                    </li>
+                      <span style="color:#4ade80;font-size:0.84rem;">${p.descontoPct}% OFF · Alvo: ${escaparHtml(p.alvo)}</span>
+                    </div>
                   `
                       )
                       .join('')
-                  : '<li class="painel-item"><span>Nenhuma promoção ativa.</span></li>'
+                  : '<div class="nrb-fila-vazia">Nenhuma promoção ativa.</div>'
               }
-            </ul>
+            </div>
           `
           }
         </article>
@@ -921,32 +909,32 @@
           : subabaGestao === 'pix'
             ? `<div id="slot-pix-gestao"></div>`
             : `
-        <!-- 1º: MEU PLANO -->
         <article class="cartao-corpo">
-          <h2>Meu Plano</h2>
+          <div class="barbeiro-topo">
+            <h2 style="margin:0;">Meu Plano</h2>
+            <span class="nrb-live-badge ${plano.suspensa ? 'livre' : ''}">${plano.suspensa ? 'Vencido' : 'Ativo'}</span>
+          </div>
           <div class="painel-item" style="margin-top:8px;border-color:${plano.diasRestantes <= 5 ? 'rgba(248,113,113,0.6)' : 'rgba(74,222,128,0.45)'};">
-            <strong>${plano.suspensa ? 'Plano vencido (0d)' : `Plano ativo · ${plano.diasRestantes} dia(s) restante(s)`}</strong>
+            <strong>${plano.suspensa ? 'Plano vencido (0d)' : `${plano.diasRestantes} dia(s) restante(s)`}</strong>
             <span>Vencimento: ${plano.vencimento}</span>
           </div>
         </article>
 
-        <!-- 2º: ID DA BARBEARIA -->
         <article class="cartao-corpo">
           <h2>ID da Minha Barbearia</h2>
           <p style="margin-top:4px;">Envie este ID ou o link para os clientes encontrarem sua fila na hora.</p>
-          <div class="painel-item" style="margin-top:10px;border-color:rgba(229,193,88,0.55);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="painel-item" style="margin-top:10px;border-color:rgba(229,193,88,0.55);display:grid;gap:10px;">
             <div>
               <small style="opacity:0.78;display:block;">Seu ID exclusivo</small>
               <strong style="font-size:1.25rem;color:#e5c158;letter-spacing:0.4px;">${escaparHtml(id)}</strong>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <button type="button" id="btnCopiarIdBarb" class="btn-chamar">Copiar ID</button>
               <button type="button" id="btnCopiarLinkBarb" class="btn-acao-sm btn-editar">Copiar link</button>
             </div>
           </div>
         </article>
 
-        <!-- 3º: MEUS MOTIVOS DE PAUSA (RECOLHÍVEL) -->
         <article class="cartao-corpo" style="padding:12px 14px;">
           <button
             type="button"
@@ -1008,7 +996,6 @@
   }
 
   function renderizarBarbeiro() {
-    injetarEstilosAnimacao();
     const sec = document.getElementById('aba-barbeiro');
     const sessao = window.NaReguaCorpo?.obterSessao?.();
     if (!sec || !sessao || (sessao.perfil !== 'barbeiro' && sessao.perfil !== 'admin')) return;
@@ -1064,6 +1051,7 @@
           lista[idx] = { ...lista[idx], statusPagamento: novoStatus };
           salvarJson(CHAVE_HISTORICO, lista);
           renderizarBarbeiro();
+          mostrarToast('Status atualizado!');
         });
       });
       if (rel.ligarPlanos) rel.ligarPlanos(sec);
@@ -1089,6 +1077,7 @@
         try {
           await navigator.clipboard.writeText(barbeiroId);
           if (btn) btn.textContent = 'Copiado!';
+          mostrarToast('ID copiado!');
         } catch (_) {
           if (btn) btn.textContent = 'Erro';
         }
@@ -1105,6 +1094,7 @@
         try {
           await navigator.clipboard.writeText(urlLoja);
           if (btn) btn.textContent = 'Link copiado!';
+          mostrarToast('Link copiado!');
         } catch (_) {
           if (btn) btn.textContent = 'Erro';
         }
@@ -1131,6 +1121,7 @@
         salvarEstadoPausa(barbeiroId, { pausada: false, motivoPausa: '' });
         window.NaReguaCorpo?.definirStatusLoja?.(barbeiroId, true);
         renderizarBarbeiro();
+        mostrarToast('Barbearia aberta.');
       });
 
       document.getElementById('btnStatusPausa')?.addEventListener('click', () => {
@@ -1141,6 +1132,7 @@
         salvarEstadoPausa(barbeiroId, { pausada: false });
         window.NaReguaCorpo?.definirStatusLoja?.(barbeiroId, false);
         renderizarBarbeiro();
+        mostrarToast('Barbearia fechada.');
       });
 
       sec.querySelectorAll('[data-aviso-rapido]').forEach((btn) => {
@@ -1173,6 +1165,7 @@
           motivos: [...st.motivos, { id: `mot-${Date.now()}`, rotulo, texto }]
         });
         renderizarBarbeiro();
+        mostrarToast('Motivo salvo!');
       });
 
       document.getElementById('formAvisoPersonalizado')?.addEventListener('submit', (ev) => {
@@ -1189,12 +1182,14 @@
           tipo: 'padrao'
         });
         renderizarBarbeiro();
+        mostrarToast('Aviso de pausa ativado.');
       });
 
       document.getElementById('btnLimparAvisoBarb')?.addEventListener('click', () => {
         salvarEstadoPausa(barbeiroId, { pausada: false, motivoPausa: '' });
         window.NaReguaCabecalho?.renderizar?.();
         renderizarBarbeiro();
+        mostrarToast('Aviso removido.');
       });
 
       document.getElementById('formAddPromoBarb')?.addEventListener('submit', (ev) => {
@@ -1214,6 +1209,7 @@
           tipo: 'promo'
         });
         renderizarBarbeiro();
+        mostrarToast('Promoção salva!');
       });
 
       document.getElementById('formAddPromoCliente')?.addEventListener('submit', (ev) => {
@@ -1226,6 +1222,7 @@
         atual.unshift({ id: `pcli-${Date.now()}`, cliente, motivo, descontoPct });
         salvarPromocoesClientes(barbeiroId, atual);
         renderizarBarbeiro();
+        mostrarToast('Desconto individual salvo!');
       });
 
       sec.querySelectorAll('[data-rm-promo]').forEach((btn) => {
@@ -1275,79 +1272,101 @@
           ? renderizarAbaServicos(servicosCortes, barbeiroId)
           : `
         <article class="cartao-corpo">
-          <h2>Atendimento Atual</h2>
-          <div class="destaque-cadeira">
-            <div class="${atual ? 'nr-cadeira-anim-ocupada' : 'nr-cadeira-anim-livre'}">${atual ? '✂️' : '💈'}</div>
-            <div class="destaque-cadeira-tag">${atual ? '✂️ CORTANDO AGORA' : 'NA CADEIRA AGORA'}</div>
-            <div class="destaque-cadeira-nome">${atual ? escaparHtml(atual.nome) : 'Cadeira livre'}</div>
-            <div class="destaque-cadeira-sub">${atual ? `${escaparHtml(atual.servicoNome || 'Corte na régua')} · ~${tempoItem(atual)} min` : 'Aguardando próximo cliente'}</div>
+          <div class="barbeiro-topo">
+            <h2 style="margin:0;">Atendimento Atual</h2>
+            <span class="subfiltro-chip ativo">${filaBarbeiro.length} na fila</span>
+          </div>
+
+          <div class="nrb-hero-cadeira">
+            <div class="nrb-hero-topo">
+              <span class="nrb-live-badge ${atual ? '' : 'livre'}">
+                <span class="nrb-live-dot"></span>
+                ${atual ? 'CORTANDO AGORA' : 'CADEIRA LIVRE'}
+              </span>
+              ${atual && atual.cadeiraNome ? `<span class="subfiltro-chip">${escaparHtml(atual.cadeiraNome)}</span>` : ''}
+            </div>
+            <div>
+              <div class="nrb-hero-nome">${atual ? escaparHtml(atual.nome) : 'Aguardando cliente'}</div>
+              <div class="nrb-hero-meta">
+                ${atual ? `${escaparHtml(atual.servicoNome || 'Corte na régua')} · ~${tempoItem(atual)} min` : 'A fila está pronta para o próximo atendimento'}
+              </div>
+            </div>
             ${
               atual
                 ? `
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;justify-content:center;">
+              <div class="nrb-hero-acoes">
                 <button type="button" id="btnConcluirBarb" class="btn-chamar">✓ Concluir</button>
-                <button type="button" id="btnPularBarb" class="btn-acao-sm btn-editar" ${filaBarbeiro.length > 1 ? '' : 'disabled'}>Mover para o fim</button>
+                <button type="button" id="btnPularBarb" class="btn-acao-sm btn-editar" ${filaBarbeiro.length > 1 ? '' : 'disabled'}>Mover p/ fim</button>
               </div>
             `
                 : ''
             }
           </div>
-          <div class="proximo-box" style="${proximo ? 'border-color:rgba(250,204,21,0.45);' : ''}">
-            <div>
-              <small>Próximo da fila</small>
-              <strong style="display:flex;align-items:center;gap:6px;">
-                ${proximo ? `<span class="nr-proximo-badge-anim">⏳ ${escaparHtml(proximo.nome)}</span>` : 'Nenhum'}
-              </strong>
+
+          <div class="nrb-proximo-card">
+            <div class="nrb-proximo-esq">
+              <div class="nrb-avatar">${proximo ? pegarIniciais(proximo.nome) : '—'}</div>
+              <div style="min-width:0;">
+                <small style="display:block;color:var(--texto-secundario);font-size:0.72rem;">Próximo da fila</small>
+                <strong style="font-size:0.95rem;color:var(--texto-principal);">${proximo ? escaparHtml(proximo.nome) : 'Nenhum'}</strong>
+              </div>
             </div>
-            <button type="button" id="btnChamarTopo" class="btn-chamar" ${proximo ? '' : 'disabled'}>✂️ Chamar</button>
+            <button type="button" id="btnChamarTopo" class="btn-chamar" ${proximo ? '' : 'disabled'}>Chamar</button>
           </div>
         </article>
 
         <article class="cartao-corpo">
-          <div class="subabas-barra" style="background:transparent;border:0;padding:0;justify-content:space-between;">
+          <div class="barbeiro-topo">
             <h2 style="margin:0;">Clientes Aguardando</h2>
-            <span class="subfiltro-chip ativo">${filaBarbeiro.length} na fila</span>
+            <span class="fila-card-meta">~${esperaMin} min${cfgApp.mostrarHorarioEstimado !== false ? ` (até ~${horaPrevista})` : ''}</span>
           </div>
-          <p style="margin-top:6px;">
-            Tempo estimado: ~${esperaMin} min${cfgApp.mostrarHorarioEstimado !== false ? ` (até ~${horaPrevista})` : ''}
-          </p>
-          ${
-            filaBarbeiro.length
-              ? filaBarbeiro
-                  .map((item, i) => {
-                    const duracao = tempoItem(item);
-                    const esperaDeste = acumuladoEspera;
-                    acumuladoEspera += duracao;
-                    const calc = calcularPrecoPromocional(
-                      item.preco || 30,
-                      promocoes,
-                      item.servicoId,
-                      item.servicoNome,
-                      item.nome,
-                      promosCliente
-                    );
-                    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, item.nome);
-                    return `
-              <div class="fila-card-item">
-                <div class="fila-card-topo">
-                  <span class="fila-card-pos">#${i + 1}</span>
-                  <span class="fila-card-nome">${escaparHtml(item.nome)}${planoCli ? ` <small style="color:#facc15;text-transform:capitalize;">(${escaparHtml(planoCli.tipo)})</small>` : ''}</span>
+
+          <div class="nrb-fila-lista">
+            ${
+              filaBarbeiro.length
+                ? filaBarbeiro
+                    .map((item, i) => {
+                      const duracao = tempoItem(item);
+                      const esperaDeste = acumuladoEspera;
+                      acumuladoEspera += duracao;
+                      const calc = calcularPrecoPromocional(
+                        item.preco || 30,
+                        promocoes,
+                        item.servicoId,
+                        item.servicoNome,
+                        item.nome,
+                        promosCliente
+                      );
+                      const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, item.nome);
+                      return `
+                <div class="nrb-fila-row">
+                  <div class="nrb-fila-row-topo">
+                    <div class="nrb-avatar">${pegarIniciais(item.nome)}</div>
+                    <div class="nrb-fila-info">
+                      <div class="nrb-fila-nome">
+                        <span>#${i + 1} · ${escaparHtml(item.nome)}</span>
+                        ${planoCli ? `<span class="subfiltro-chip" style="padding:1px 6px;font-size:0.65rem;">${escaparHtml(planoCli.tipo)}</span>` : ''}
+                      </div>
+                      <div class="nrb-fila-sub">
+                        ${item.cadeiraNome ? `${escaparHtml(item.cadeiraNome)} · ` : ''}${escaparHtml(item.servicoNome || 'Corte na régua')} · ~${duracao} min
+                      </div>
+                    </div>
+                    <div class="nrb-fila-preco">
+                      <strong>${formatarMoeda(calc.preco)}</strong>
+                      <span>${calc.descontoPct ? `${calc.descontoPct}% OFF` : `~${esperaDeste} min`}</span>
+                    </div>
+                  </div>
+                  <div class="nrb-fila-acoes">
+                    <button type="button" class="btn-acao-sm btn-editar" data-editar="${item.clienteId}">Editar</button>
+                    <button type="button" class="btn-acao-sm btn-remover" data-remover="${item.clienteId}">Remover</button>
+                  </div>
                 </div>
-                <div class="fila-card-meta">
-                  ${escaparHtml(item.servicoNome || 'Corte na régua')} · ${formatarMoeda(calc.preco)}${
-                    calc.descontoPct ? ` <strong style="color:#4ade80;">(${calc.descontoPct}% OFF)</strong>` : ''
-                  } · ~${duracao} min · Espera: ~${esperaDeste} min
-                </div>
-                <div class="fila-card-acoes">
-                  <button type="button" class="btn-acao-sm btn-editar" data-editar="${item.clienteId}">Editar</button>
-                  <button type="button" class="btn-acao-sm btn-remover" data-remover="${item.clienteId}">Remover</button>
-                </div>
-              </div>
-            `;
-                  })
-                  .join('')
-              : '<p style="margin-top:10px;">Nenhum cliente aguardando neste filtro.</p>'
-          }
+              `;
+                    })
+                    .join('')
+                : '<div class="nrb-fila-vazia">Nenhum cliente aguardando na fila agora.</div>'
+            }
+          </div>
         </article>
       `
       }
@@ -1392,6 +1411,7 @@
       salvarServicosCortes(atualLista, barbeiroId);
       formNovoCorteAberto = false;
       renderizarBarbeiro();
+      mostrarToast('Corte adicionado!');
     });
 
     sec.querySelectorAll('.btn-editar-serv').forEach((btn) => {
@@ -1427,6 +1447,7 @@
         salvarServicosCortes(atualLista, barbeiroId);
         indiceEditandoCorte = null;
         renderizarBarbeiro();
+        mostrarToast('Corte atualizado!');
       });
     });
 
@@ -1440,6 +1461,7 @@
         salvarServicosCortes(atualLista, barbeiroId);
         indiceEditandoCorte = null;
         renderizarBarbeiro();
+        mostrarToast('Corte excluído.');
       });
     });
 
@@ -1458,6 +1480,7 @@
       lista.splice(idxs[idxs.length - 1], 0, item);
       salvarFila(lista);
       renderizarBarbeiro();
+      mostrarToast('Cliente movido para o fim da fila.');
     });
 
     document.getElementById('btnChamarTopo')?.addEventListener('click', () => {
@@ -1474,6 +1497,7 @@
         alvo.nome = novoNome.trim();
         salvarFila(lista);
         renderizarBarbeiro();
+        mostrarToast('Nome atualizado!');
       });
     });
 
@@ -1482,6 +1506,7 @@
         if (cfgApp.confirmarRemoverFila !== false && !window.confirm('Remover este cliente da fila?')) return;
         salvarFila(lerFila().filter((i) => i.clienteId !== btn.dataset.remover));
         renderizarBarbeiro();
+        mostrarToast('Cliente removido da fila.');
       });
     });
   }

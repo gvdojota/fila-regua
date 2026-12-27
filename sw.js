@@ -1,4 +1,4 @@
-const CACHE_NAME = 'naregua-v7';
+const CACHE_NAME = 'naregua-v11';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -48,7 +48,6 @@ self.addEventListener('notificationclick', (event) => {
       .then((clients) => {
         for (const client of clients) {
           if ('focus' in client) {
-            client.navigate(destino).catch(() => {});
             return client.focus();
           }
         }

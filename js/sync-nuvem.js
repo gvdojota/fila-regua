@@ -26,20 +26,22 @@
   const CHAVES_LEITURA_PUBLICA = [
     'naregua_fila_v2',
     'naregua_status_loja_v2',
-    'naregua_contas_v2',
-    'naregua_clientes_planos_v1',
+    'naregua_store_status_v2',
     'naregua_pix_barbeiros_v1',
-    'naregua_solicitacoes_barbeiro_v1',
+    'naregua_pix_loja_v2',
+    'naregua_pix_por_barbearia_v1',
     'naregua_barbearias_aprovadas_v1',
-    CHAVE_EXCLUIDAS
+    'naregua_cadeiras_v1'
   ];
 
   const CHAVES_AUTENTICADAS = [
+    'naregua_contas_v2',
+    'naregua_clientes_planos_v1',
+    'naregua_solicitacoes_barbeiro_v1',
+    CHAVE_EXCLUIDAS,
     'naregua_historico_barbeiro_v2',
     'naregua_catalogo_barbeiro_v2',
     'naregua_promocoes_barbeiro_v2',
-    'naregua_pix_loja_v2',
-    'naregua_pix_por_barbearia_v1',
     'naregua_pix_admin_v1',
     'naregua_suporte_admin_v2',
     'naregua_bonus_cortes_v2'
@@ -184,6 +186,16 @@
     listenersAtivos.clear();
   }
 
+  function pararListener(chave) {
+    const unsub = listenersAtivos.get(chave);
+    if (typeof unsub === 'function') {
+      try {
+        unsub();
+      } catch (_) {}
+    }
+    listenersAtivos.delete(chave);
+  }
+
   function tratarErroFirestore(chave, err) {
     if (!err) return;
     if (err.code === 'resource-exhausted') {
@@ -191,13 +203,13 @@
       pararTodosListeners();
       timersUpload.forEach((t) => clearTimeout(t));
       timersUpload.clear();
-      console.warn('Quota diária do Firestore esgotada. Sincronização pausada para poupar leituras/escritas.');
+      console.warn('Quota diária do Firestore esgotada. Sincronização pausada.');
       return;
     }
     if (err.code === 'permission-denied') {
       chavesBloqueadas.add(chave);
       pararListener(chave);
-      console.warn('Permissão negada no Firestore para:', chave, '— publique as Regras no Firebase.');
+      console.warn('Permissão negada no Firestore para:', chave);
       return;
     }
     console.error('Erro Firestore:', chave, err);
@@ -282,9 +294,11 @@
       .onSnapshot(
         (doc) => {
           if (!doc.exists) {
-            const localExistente = localStorage.getItem(chave);
-            if (localExistente && localExistente !== '[]' && localExistente !== '{}' && podeEscreverChave(chave)) {
-              subirParaNuvem(chave, localExistente);
+            if (usuarioAutenticado && chave !== 'naregua_cadeiras_v1') {
+              const localExistente = localStorage.getItem(chave);
+              if (localExistente && localExistente !== '[]' && localExistente !== '{}' && podeEscreverChave(chave)) {
+                subirParaNuvem(chave, localExistente);
+              }
             }
             return;
           }
@@ -340,16 +354,6 @@
       );
 
     listenersAtivos.set(chave, unsubscribe);
-  }
-
-  function pararListener(chave) {
-    const unsub = listenersAtivos.get(chave);
-    if (typeof unsub === 'function') {
-      try {
-        unsub();
-      } catch (_) {}
-    }
-    listenersAtivos.delete(chave);
   }
 
   function sincronizarListenersPorSessao() {

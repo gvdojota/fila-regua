@@ -880,6 +880,14 @@
       const infoTamAtual = TAMANHOS_FONTE.find((f) => f.id === tamAtualId) || TAMANHOS_FONTE[1];
       const infoFamAtual = FAMILIAS_FONTE.find((f) => f.id === famAtualId) || FAMILIAS_FONTE[0];
       const permissaoNativa = 'Notification' in window ? Notification.permission : 'indisponível';
+      const statusNotifTexto =
+        permissaoNativa === 'granted'
+          ? 'Ativada ✅'
+          : permissaoNativa === 'denied'
+            ? 'Bloqueada no navegador'
+            : permissaoNativa === 'default'
+              ? 'Toque para ativar os alertas da fila'
+              : 'Não suportado neste navegador';
       const isCliente = sessao.perfil === 'cliente';
 
       secConfig.innerHTML = `
@@ -887,6 +895,10 @@
           <article class="cartao-corpo">
             <h2>Configuração</h2>
             <p>Aparência, fonte, monitor TV, notificações e sessão.</p>
+
+            <div class="config-sec-header" style="cursor:default;margin-top:12px;">
+              <span>🎨 APARÊNCIA E TEMAS</span>
+            </div>
 
             <div class="tema-dropdown-wrap">
               <button type="button" id="btnToggleTemas" class="tema-select-bar" aria-expanded="${menuTemaAberto ? 'true' : 'false'}">
@@ -1048,10 +1060,14 @@
             <div class="painel-lista" style="margin-top:14px;">
               <div class="config-linha">
                 <div>
-                  <strong>Permissão do navegador</strong>
-                  <span style="display:block;font-size:0.84rem;color:var(--texto-secundario);">Estado: ${permissaoNativa}</span>
+                  <strong>Notificações do navegador</strong>
+                  <span style="display:block;font-size:0.84rem;color:var(--texto-secundario);">${statusNotifTexto}</span>
                 </div>
-                <button type="button" id="btnPermissaoNotif" class="btn-chamar">Ativar</button>
+                ${
+                  permissaoNativa === 'granted'
+                    ? '<span class="admin-pill">OK</span>'
+                    : '<button type="button" id="btnPermissaoNotif" class="btn-chamar">Ativar</button>'
+                }
               </div>
             </div>
 
@@ -1217,7 +1233,10 @@
     }
 
     if (sessao && sessao.perfil === 'cliente' && !sessao.visitante) {
-      window.NaReguaEscolhaId?.marcarExigir?.(true);
+      const temIdNaUrl = /[?&#](id|barbearia|barbeiro)=/i.test(window.location.href);
+      if (!temIdNaUrl) {
+        window.NaReguaEscolhaId?.marcarExigir?.(true);
+      }
       window.NaReguaCliente?.definirCatalogo?.('checkin');
     }
 

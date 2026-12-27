@@ -15,10 +15,13 @@
   ];
 
   let formNovoAberto = false;
-  let filtroTipo = 'todos'; // 'todos' | 'mensal' | 'semanal' | 'pendentes'
+  let filtroTipo = 'todos';
   let clienteExpandidoId = null;
 
   function lerJson(chave, fallback) {
+    if (window.NaReguaDB?.lerCacheLocal) {
+      return window.NaReguaDB.lerCacheLocal(chave, fallback);
+    }
     try {
       const raw = localStorage.getItem(chave);
       return raw ? JSON.parse(raw) : fallback;
@@ -28,6 +31,10 @@
   }
 
   function salvarJson(chave, valor) {
+    if (window.NaReguaDB?.salvar) {
+      window.NaReguaDB.salvar(chave, valor);
+      return;
+    }
     try {
       localStorage.setItem(chave, JSON.stringify(valor));
     } catch (_) {}
@@ -49,8 +56,38 @@
       .replace(/"/g, '&quot;');
   }
 
+  function pegarIniciais(nome) {
+    const partes = String(nome || 'CL').trim().split(/\s+/).filter(Boolean);
+    if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
+    return String(partes[0] || 'CL').slice(0, 2).toUpperCase();
+  }
+
   function formatarMoeda(v) {
     return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
+  function mostrarToast(msg) {
+    let el = document.getElementById('nrbToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'nrbToast';
+      el.className = 'nrb-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('visivel');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove('visivel'), 2200);
+  }
+
+  function gerarLinkCobrancaWpp(plano, barbeiroId) {
+    const digitos = String(plano.whatsapp || '').replace(/\D/g, '');
+    if (!digitos) return '';
+    const fone = digitos.startsWith('55') ? digitos : `55${digitos}`;
+    const pix = window.NaReguaPix?.obterPix?.(barbeiroId);
+    const chaveTxt = pix?.chave ? `\nPIX (${pix.recebedor}): ${pix.chave}` : '';
+    const msg = `Fala ${plano.nome}! Passando para lembrar do seu acerto (${plano.tipo}) na barbearia.\nSaldo em aberto: ${formatarMoeda(plano.totalPendente)} (${plano.pendentes.length} corte(s)).${chaveTxt}`;
+    return `https://wa.me/${fone}?text=${encodeURIComponent(msg)}`;
   }
 
   function obterClientesPlanos(barbeiroId) {
@@ -102,7 +139,7 @@
     const baseHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
 
     if (plano.tipo === 'semanal') {
-      const diaAlvo = Number.isInteger(Number(plano.diaSemana)) ? Number(plano.diaSemana) : 5; // padrão: sexta
+      const diaAlvo = Number.isInteger(Number(plano.diaSemana)) ? Number(plano.diaSemana) : 5;
       let diff = (diaAlvo - baseHoje.getDay() + 7) % 7;
       const prox = new Date(baseHoje.getTime() + diff * MS_DIA);
       const nomeDia = DIAS_SEMANA.find((d) => d.valor === diaAlvo)?.nome || 'Sexta';
@@ -113,7 +150,6 @@
       };
     }
 
-    // Mensal
     const diaMes = Math.min(31, Math.max(1, Number(plano.diaVencimento || 5)));
     const ultimoDiaMesAtual = new Date(baseHoje.getFullYear(), baseHoje.getMonth() + 1, 0).getDate();
     let prox = new Date(baseHoje.getFullYear(), baseHoje.getMonth(), Math.min(diaMes, ultimoDiaMesAtual));
@@ -181,7 +217,6 @@
 
       const valorFmt = formatarMoeda(resumo.totalPendente);
 
-      // Notifica o barbeiro
       window.NaReguaCorpo?.enviarNotificacao?.({
         destinoPerfil: 'barbeiro',
         barbeiroId: id,
@@ -190,7 +225,6 @@
         tipo: 'padrao'
       });
 
-      // Notifica o cliente
       window.NaReguaCorpo?.enviarNotificacao?.({
         destinoPerfil: 'cliente',
         destinoUsuario: resumo.usuario || normNome(resumo.nome),
@@ -279,28 +313,28 @@
           <button type="button" class="subfiltro-chip ${periodo === 'mensal' ? 'ativo' : ''}" data-rel-per="mensal">Mensal</button>
         </div>
 
-        <h2>Resumo Financeiro</h2>
+        <h2 style="margin:0;">Resumo Financeiro</h2>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
-          <div class="painel-item" style="margin:0;border-color:rgba(74,222,128,0.45);">
-            <small style="opacity:0.8;">Entrou no caixa</small>
-            <strong style="color:#4ade80;font-size:1.1rem;">${formatarMoeda(r.totalPago)}</strong>
+        <div class="nrb-kpi-grid">
+          <div class="nrb-kpi-card verde">
+            <small>Entrou no caixa</small>
+            <strong>${formatarMoeda(r.totalPago)}</strong>
           </div>
-          <div class="painel-item" style="margin:0;border-color:rgba(250,204,21,0.45);">
-            <small style="opacity:0.8;">A receber (em aberto)</small>
-            <strong style="color:#facc15;font-size:1.1rem;">${formatarMoeda(r.totalAReceber)}</strong>
+          <div class="nrb-kpi-card amarelo">
+            <small>A receber (em aberto)</small>
+            <strong>${formatarMoeda(r.totalAReceber)}</strong>
           </div>
-          <div class="painel-item" style="margin:0;">
-            <small style="opacity:0.8;">Acumulado (Planos)</small>
+          <div class="nrb-kpi-card">
+            <small>Acumulado (Planos)</small>
             <strong>${r.qtdCortesPlano} · ${formatarMoeda(r.totalReferenciaPlano)}</strong>
           </div>
-          <div class="painel-item" style="margin:0;">
-            <small style="opacity:0.8;">Ticket médio</small>
+          <div class="nrb-kpi-card">
+            <small>Ticket médio</small>
             <strong>${formatarMoeda(r.ticketMedio)} (${r.totalCortes})</strong>
           </div>
         </div>
 
-        <button type="button" id="btnToggleListaResumo" class="config-sec-header" style="margin-top:12px;">
+        <button type="button" id="btnToggleListaResumo" class="config-sec-header" style="margin-top:14px;">
           <span>Cortes do período (${r.noPeriodo.length})</span>
           <span class="tema-seta ${listaResumoAberta ? 'aberta' : ''}">▾</span>
         </button>
@@ -308,7 +342,7 @@
         ${
           listaResumoAberta
             ? `
-          <ul class="painel-lista">
+          <div class="nrb-fila-lista">
             ${
               r.noPeriodo.length
                 ? r.noPeriodo
@@ -322,19 +356,27 @@
                             ? ' · Semanal'
                             : '';
                       return `
-                  <li class="painel-item" style="border-color:${st.border};">
-                    <div class="painel-item-topo">
-                      <strong>${escaparHtml(h.clienteNome)}${tagPlano}</strong>
-                      <span style="padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:800;background:${st.bg};color:${st.color};border:1px solid ${st.border};">${st.label}</span>
+                  <div class="nrb-fila-row" style="border-color:${st.border};">
+                    <div class="nrb-fila-row-topo">
+                      <div class="nrb-avatar">${pegarIniciais(h.clienteNome)}</div>
+                      <div class="nrb-fila-info">
+                        <div class="nrb-fila-nome">
+                          <span>${escaparHtml(h.clienteNome)}${tagPlano}</span>
+                        </div>
+                        <div class="nrb-fila-sub">${escaparHtml(h.servicoNome)}</div>
+                      </div>
+                      <div class="nrb-fila-preco">
+                        <strong>${formatarMoeda(h.preco)}</strong>
+                        <span style="color:${st.color};font-weight:700;">${st.label}</span>
+                      </div>
                     </div>
-                    <span>${escaparHtml(h.servicoNome)} · ${formatarMoeda(h.preco)}</span>
-                  </li>
+                  </div>
                 `;
                     })
                     .join('')
-                : '<li class="painel-item"><span>Sem atendimentos neste período.</span></li>'
+                : '<div class="nrb-fila-vazia">Sem atendimentos registrados neste período.</div>'
             }
-          </ul>
+          </div>
         `
             : ''
         }
@@ -345,7 +387,6 @@
   function renderizarAbaPlanos(barbeiroId, aberta, aoAtualizar) {
     verificarAlertasVencimento(barbeiroId, aberta);
     const planos = obterClientesPlanos(barbeiroId);
-
     const enriquecidos = planos.map((p) => obterResumoCliente(barbeiroId, p.nome, aberta)).filter(Boolean);
 
     const filtrados = enriquecidos.filter((p) => {
@@ -416,48 +457,66 @@
           <button type="button" class="subfiltro-chip ${filtroTipo === 'pendentes' ? 'ativo' : ''}" data-fin-filtro="pendentes">Com pendência</button>
         </div>
 
-        <ul class="painel-lista" style="margin-top:10px;">
+        <div class="nrb-fila-lista">
           ${
             filtrados.length
               ? filtrados
                   .map((p) => {
                     const aberto = clienteExpandidoId === p.id;
-                    const corBorda = p.emAlerta5Dias
-                      ? 'rgba(248,113,113,0.7)'
+                    const classeStatus = p.emAlerta5Dias
+                      ? 'alerta'
                       : p.totalPendente > 0
-                        ? 'rgba(250,204,21,0.55)'
-                        : 'rgba(74,222,128,0.45)';
+                        ? 'pendente'
+                        : 'emdia';
                     const txtDias =
                       p.vencimento.diasRestantes === 0
                         ? 'Vence HOJE'
                         : `Faltam ${p.vencimento.diasRestantes} dia(s)`;
+                    const temPendentes = p.pendentes.length > 0;
+                    const linkWpp = temPendentes ? gerarLinkCobrancaWpp(p, barbeiroId) : '';
+                    const classeAcoes = !temPendentes
+                      ? 'sem-quitar'
+                      : linkWpp
+                        ? 'com-wpp'
+                        : '';
                     return `
-                <li class="painel-item" style="border-color:${corBorda};">
-                  <div class="painel-item-topo">
-                    <div>
-                      <strong>${escaparHtml(p.nome)}</strong>
-                      <span style="margin-left:6px;font-size:0.74rem;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.08);text-transform:capitalize;">${escaparHtml(p.tipo)}</span>
-                      ${
-                        p.emAlerta5Dias
-                          ? `<span style="margin-left:4px;font-size:0.72rem;padding:2px 7px;border-radius:999px;background:rgba(239,68,68,0.2);color:#f87171;font-weight:800;">⏰ ${txtDias}</span>`
-                          : ''
-                      }
+                <div class="nrb-plano-card ${classeStatus}">
+                  <div class="nrb-plano-topo">
+                    <div class="nrb-avatar">${pegarIniciais(p.nome)}</div>
+                    <div class="nrb-plano-info">
+                      <div class="nrb-plano-nome">
+                        <span>${escaparHtml(p.nome)}</span>
+                        <span class="subfiltro-chip" style="padding:1px 7px;font-size:0.66rem;text-transform:capitalize;">${escaparHtml(p.tipo)}</span>
+                        ${
+                          p.emAlerta5Dias
+                            ? `<span style="font-size:0.66rem;padding:1px 7px;border-radius:999px;background:rgba(239,68,68,0.2);color:#f87171;font-weight:800;">⏰ ${txtDias}</span>`
+                            : ''
+                        }
+                      </div>
+                      <div class="nrb-plano-sub">
+                        ${p.cortesCli.length} corte(s) · Acumulado: ${formatarMoeda(p.totalAcumulado)} · Acerto: ${p.vencimento.label}
+                      </div>
                     </div>
-                    <strong style="color:${p.totalPendente > 0 ? '#facc15' : '#4ade80'};">
-                      ${p.totalPendente > 0 ? `Deve ${formatarMoeda(p.totalPendente)}` : 'Em dia'}
-                    </strong>
+                    <div class="nrb-plano-valor">
+                      <strong style="color:${p.totalPendente > 0 ? '#facc15' : '#4ade80'};">
+                        ${p.totalPendente > 0 ? formatarMoeda(p.totalPendente) : 'Em dia'}
+                      </strong>
+                      <span>${p.totalPendente > 0 ? 'em aberto' : `pago ${formatarMoeda(p.totalPago)}`}</span>
+                    </div>
                   </div>
-                  <span style="font-size:0.84rem;opacity:0.88;">
-                    Acumulado: <strong>${formatarMoeda(p.totalAcumulado)}</strong> (${p.cortesCli.length} corte(s)) · Pago: ${formatarMoeda(p.totalPago)} · Acerto: ${p.vencimento.label}
-                  </span>
 
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                  <div class="nrb-plano-acoes ${classeAcoes}">
                     <button type="button" class="btn-acao-sm btn-editar" data-fin-expandir="${escaparHtml(p.id)}">
-                      ${aberto ? 'Ocultar histórico' : `Ver histórico (${p.cortesCli.length})`}
+                      ${aberto ? 'Ocultar' : `Histórico (${p.cortesCli.length})`}
                     </button>
                     ${
-                      p.pendentes.length
-                        ? `<button type="button" class="btn-acao-sm" data-fin-quitar="${escaparHtml(p.nome)}" style="background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">✓ Quitar pendências</button>`
+                      temPendentes
+                        ? `<button type="button" class="btn-acao-sm" data-fin-quitar="${escaparHtml(p.nome)}" style="background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">✓ Quitar</button>`
+                        : ''
+                    }
+                    ${
+                      linkWpp
+                        ? `<a href="${escaparHtml(linkWpp)}" target="_blank" rel="noopener" class="btn-acao-sm nrb-btn-wpp" style="text-align:center;text-decoration:none;">💬 Cobrar</a>`
                         : ''
                     }
                     <button type="button" class="btn-acao-sm btn-remover" data-fin-rm="${escaparHtml(p.id)}">Remover</button>
@@ -466,7 +525,7 @@
                   ${
                     aberto
                       ? `
-                    <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--borda-suave);">
+                    <div class="nrb-plano-hist">
                       ${
                         p.cortesCli.length
                           ? p.cortesCli
@@ -477,7 +536,7 @@
                                   ? new Date(Number(h.concluidoEm)).toLocaleDateString('pt-BR')
                                   : '--/--';
                                 return `
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.08);font-size:0.84rem;">
+                          <div class="nrb-plano-hist-row">
                             <div>
                               <strong>${dataStr}</strong> · ${escaparHtml(h.servicoNome)} (${formatarMoeda(h.preco)})
                             </div>
@@ -490,19 +549,19 @@
                         `;
                               })
                               .join('')
-                          : '<span style="font-size:0.84rem;opacity:0.8;">Nenhum corte registrado para este cliente ainda.</span>'
+                          : '<span style="font-size:0.82rem;opacity:0.8;">Nenhum corte registrado para este cliente ainda.</span>'
                       }
                     </div>
                   `
                       : ''
                   }
-                </li>
+                </div>
               `;
                   })
                   .join('')
-              : '<li class="painel-item"><span>Nenhum cliente mensal/semanal neste filtro.</span></li>'
+              : '<div class="nrb-fila-vazia">Nenhum cliente mensal/semanal neste filtro.</div>'
           }
-        </ul>
+        </div>
       </article>
     `;
 
@@ -545,6 +604,7 @@
           salvarClientesPlanos(barbeiroId, atual);
           formNovoAberto = false;
           aoAtualizar();
+          mostrarToast(`Cliente "${nome}" salvo!`);
         });
 
         container.querySelectorAll('[data-fin-filtro]').forEach((btn) => {
@@ -571,6 +631,7 @@
               obterClientesPlanos(barbeiroId).filter((p) => p.id !== idRm)
             );
             aoAtualizar();
+            mostrarToast('Cliente removido do plano.');
           });
         });
 
@@ -587,6 +648,7 @@
             });
             salvarHistoricoCompleto(atualizados);
             aoAtualizar();
+            mostrarToast(`Pendências de "${btn.dataset.finQuitar}" quitadas!`);
           });
         });
 
@@ -599,6 +661,7 @@
             todos[idx] = { ...todos[idx], statusPagamento: 'pago' };
             salvarHistoricoCompleto(todos);
             aoAtualizar();
+            mostrarToast('Corte marcado como pago!');
           });
         });
       }

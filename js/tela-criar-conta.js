@@ -73,50 +73,60 @@
     corpo.querySelectorAll('.nr-cta-barbearia-box, #nrCtaLoginBox').forEach((el) => el.remove());
 
     const form = authBox.querySelector('#authForm');
-    if (!form || form.querySelector('.nr-conta-subabas')) return;
+    if (!form) return;
 
-    const subabas = document.createElement('div');
-    subabas.className = 'nr-conta-subabas';
-    subabas.innerHTML = `
-      <span class="nr-conta-subabas-titulo">Tipo de conta</span>
-      <div class="nr-conta-subabas-grid">
-        <button type="button" class="nr-conta-subaba-btn ativa" data-tipo="cliente">Cliente</button>
-        <button type="button" class="nr-conta-subaba-btn" data-tipo="barbeiro">Barbeiro</button>
-      </div>
-    `;
+    let subabas = form.querySelector('.nr-conta-subabas');
+    const jaMontado = Boolean(subabas);
+
+    if (!jaMontado) {
+      subabas = document.createElement('div');
+      subabas.className = 'nr-conta-subabas';
+      subabas.innerHTML = `
+        <span class="nr-conta-subabas-titulo">Tipo de conta</span>
+        <div class="nr-conta-subabas-grid">
+          <button type="button" class="nr-conta-subaba-btn ativa" data-tipo="cliente">Cliente</button>
+          <button type="button" class="nr-conta-subaba-btn" data-tipo="barbeiro">Barbeiro</button>
+        </div>
+      `;
+    }
 
     const extra = form.querySelector('#nrCamposBarbeiroExtra') || document.createElement('div');
     extra.id = 'nrCamposBarbeiroExtra';
     extra.className = 'nr-barbeiro-extra oculto-ux';
-    extra.innerHTML = `
-      <label class="auth-campo">
-        <span>Nome da barbearia *</span>
-        <input id="nrBarbeariaNome" type="text" placeholder="Ex: Barbearia Na Régua" />
-      </label>
-
-      <label class="auth-campo">
-        <span>ID de indicação (opcional)</span>
-        <input id="nrIndicacaoId" type="text" placeholder="Ex: @barbeiro ou código" />
-      </label>
-
-      <div class="auth-campo">
-        <span>Comprovante (obrigatório para aprovação) *</span>
-        <label class="nr-file-btn" for="nrComprovanteFile">
-          <span class="nr-file-icone">📎</span>
-          <span id="nrComprovanteNome">Anexar comprovante (imagem)</span>
+    if (!extra.dataset.nrInit) {
+      extra.dataset.nrInit = '1';
+      extra.innerHTML = `
+        <label class="auth-campo">
+          <span>Nome da barbearia *</span>
+          <input id="nrBarbeariaNome" type="text" placeholder="Ex: Barbearia Na Régua" />
         </label>
-        <input id="nrComprovanteFile" class="nr-file-input-oculto" type="file" accept="image/*" />
-        <img id="nrComprovantePreview" alt="Pré-visualização do comprovante" style="display:none;margin-top:8px;max-height:110px;border-radius:10px;border:1px solid var(--borda-suave);object-fit:cover;" />
-      </div>
-    `;
+
+        <label class="auth-campo">
+          <span>ID de indicação (opcional)</span>
+          <input id="nrIndicacaoId" type="text" placeholder="Ex: @barbeiro ou código" />
+        </label>
+
+        <div class="auth-campo">
+          <span>Comprovante (obrigatório para aprovação) *</span>
+          <label class="nr-file-btn" for="nrComprovanteFile">
+            <span class="nr-file-icone" aria-hidden="true">📎</span>
+            <span id="nrComprovanteNome">Anexar comprovante (imagem)</span>
+          </label>
+          <input id="nrComprovanteFile" class="nr-file-input-oculto" type="file" accept="image/*" />
+          <img id="nrComprovantePreview" class="nr-comprovante-preview" alt="Pré-visualização do comprovante" />
+        </div>
+      `;
+    }
 
     const btnSubmit = Array.from(form.querySelectorAll('button')).find((b) =>
       /criar conta|solicitar conta|cadastrar|registrar/.test(texto(b))
     );
 
-    form.prepend(subabas);
-    if (btnSubmit && !extra.parentElement) {
-      btnSubmit.parentNode.insertBefore(extra, btnSubmit);
+    if (!jaMontado) {
+      form.prepend(subabas);
+      if (btnSubmit && !extra.parentElement) {
+        btnSubmit.parentNode.insertBefore(extra, btnSubmit);
+      }
     }
 
     const inputBarb = extra.querySelector('#nrBarbeariaNome');
@@ -130,9 +140,16 @@
     const { input: inputZap, span: spanZap } = encontrarCampo(form, /whats|zap|telefone|99999/);
     const { input: inputCpf, span: spanCpf } = encontrarCampo(form, /cpf|000\.000/);
 
-    const zapTextoOriginal = spanZap ? spanZap.textContent : 'WhatsApp';
-    const cpfTextoOriginal = spanCpf ? spanCpf.textContent : 'CPF (opcional)';
-    const textoOriginalBtn = btnSubmit ? btnSubmit.textContent.trim() : 'Criar Conta de Cliente';
+    const zapTextoOriginal = spanZap ? spanZap.dataset.nrOrig || spanZap.textContent : 'WhatsApp';
+    if (spanZap && !spanZap.dataset.nrOrig) spanZap.dataset.nrOrig = spanZap.textContent;
+
+    const cpfTextoOriginal = spanCpf ? spanCpf.dataset.nrOrig || spanCpf.textContent : 'CPF (opcional)';
+    if (spanCpf && !spanCpf.dataset.nrOrig) spanCpf.dataset.nrOrig = spanCpf.textContent;
+
+    const textoOriginalBtn = btnSubmit
+      ? btnSubmit.dataset.nrOrig || btnSubmit.textContent.trim()
+      : 'Criar Conta de Cliente';
+    if (btnSubmit && !btnSubmit.dataset.nrOrig) btnSubmit.dataset.nrOrig = btnSubmit.textContent.trim();
 
     if (inputZap && !inputZap.dataset.nrMask) {
       inputZap.dataset.nrMask = '1';
@@ -148,88 +165,122 @@
       });
     }
 
-    let modoBarbeiro = false;
-
-    inputComp?.addEventListener('change', () => {
-      const arq = inputComp.files?.[0];
-      if (spanCompNome) {
-        spanCompNome.textContent = arq ? arq.name : 'Anexar comprovante (imagem)';
+    let ultimoPreviewUrl = form.dataset.nrPreviewUrl || '';
+    function limparComprovante() {
+      if (inputComp) inputComp.value = '';
+      if (spanCompNome) spanCompNome.textContent = 'Anexar comprovante (imagem)';
+      if (ultimoPreviewUrl) {
+        URL.revokeObjectURL(ultimoPreviewUrl);
+        ultimoPreviewUrl = '';
+        form.dataset.nrPreviewUrl = '';
       }
       if (imgPreview) {
-        if (arq && arq.type.startsWith('image/')) {
-          const url = URL.createObjectURL(arq);
-          imgPreview.src = url;
-          imgPreview.style.display = 'block';
-        } else {
-          imgPreview.style.display = 'none';
-          imgPreview.removeAttribute('src');
-        }
+        imgPreview.style.display = 'none';
+        imgPreview.removeAttribute('src');
       }
-    });
+    }
 
-    subabas.querySelectorAll('.nr-conta-subaba-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        modoBarbeiro = btn.dataset.tipo === 'barbeiro';
-        subabas.querySelectorAll('.nr-conta-subaba-btn').forEach((b) => {
-          b.classList.toggle('ativa', b.dataset.tipo === btn.dataset.tipo);
-        });
-        extra.classList.toggle('oculto-ux', !modoBarbeiro);
+    if (inputComp && !inputComp.dataset.nrBound) {
+      inputComp.dataset.nrBound = '1';
+      inputComp.addEventListener('change', () => {
+        const arq = inputComp.files?.[0];
+        limparComprovante();
+        if (!arq) return;
 
-        if (inputBarb) inputBarb.required = modoBarbeiro;
-        if (inputComp) inputComp.required = modoBarbeiro;
-
-        if (inputZap) inputZap.required = modoBarbeiro;
-        if (spanZap) spanZap.textContent = modoBarbeiro ? 'WhatsApp *' : zapTextoOriginal;
-
-        if (inputCpf) inputCpf.required = modoBarbeiro;
-        if (spanCpf) spanCpf.textContent = modoBarbeiro ? 'CPF *' : cpfTextoOriginal;
-
-        if (btnSubmit) {
-          btnSubmit.textContent = modoBarbeiro ? 'Solicitar Conta de Barbeiro' : textoOriginalBtn;
+        if (spanCompNome) spanCompNome.textContent = arq.name;
+        if (imgPreview && arq.type.startsWith('image/')) {
+          ultimoPreviewUrl = URL.createObjectURL(arq);
+          form.dataset.nrPreviewUrl = ultimoPreviewUrl;
+          imgPreview.src = ultimoPreviewUrl;
+          imgPreview.style.display = 'block';
         }
       });
-    });
+    }
 
-    form.addEventListener('submit', () => {
-      if (!modoBarbeiro) return;
-      if (!form.checkValidity()) return;
+    function aplicarModo(tipo) {
+      const modoBarbeiro = tipo === 'barbeiro';
+      form.dataset.nrModo = modoBarbeiro ? 'barbeiro' : 'cliente';
 
-      const nome = inputNome?.value?.trim() || 'Não informado';
-      const usuario = inputUser?.value?.trim() || 'Não informado';
-      const barbearia = inputBarb?.value?.trim() || 'Não informada';
-      const zap = inputZap?.value?.trim() || 'Não informado';
-      const cpf = inputCpf?.value?.trim() || 'Não informado';
-      const indicacao = inputIndicacao?.value?.trim() || 'Nenhuma';
-      const comprovante = inputComp?.files?.[0]?.name || '';
+      subabas.querySelectorAll('.nr-conta-subaba-btn').forEach((b) => {
+        b.classList.toggle('ativa', b.dataset.tipo === tipo);
+      });
+      extra.classList.toggle('oculto-ux', !modoBarbeiro);
 
-      if (window.NaReguaAprovacoes?.registrarSolicitacao) {
-        window.NaReguaAprovacoes.registrarSolicitacao({
-          nome,
-          usuario,
-          barbearia,
-          telefone: zap,
-          comprovante
-        });
+      if (inputBarb) inputBarb.required = modoBarbeiro;
+      if (inputComp) inputComp.required = modoBarbeiro;
+
+      if (inputZap) inputZap.required = modoBarbeiro;
+      if (spanZap) spanZap.textContent = modoBarbeiro ? 'WhatsApp *' : zapTextoOriginal;
+
+      if (inputCpf) inputCpf.required = modoBarbeiro;
+      if (spanCpf) spanCpf.textContent = modoBarbeiro ? 'CPF *' : cpfTextoOriginal;
+
+      if (!modoBarbeiro) limparComprovante();
+
+      if (btnSubmit) {
+        btnSubmit.textContent = modoBarbeiro ? 'Solicitar Conta de Barbeiro' : textoOriginalBtn;
       }
+    }
 
-      const msg = [
-        'Olá GV! Acabei de solicitar minha conta de *Barbeiro* no Na Régua e aguardo aprovação:',
-        `• Nome: ${nome}`,
-        `• Usuário/E-mail: ${usuario}`,
-        `• Barbearia: ${barbearia}`,
-        `• WhatsApp: ${zap}`,
-        `• CPF: ${cpf}`,
-        `• Indicação: ${indicacao}`
-      ].join('\n');
+    if (!subabas.dataset.nrBound) {
+      subabas.dataset.nrBound = '1';
+      subabas.querySelectorAll('.nr-conta-subaba-btn').forEach((btn) => {
+        btn.addEventListener('click', () => aplicarModo(btn.dataset.tipo));
+      });
+    }
 
-      setTimeout(() => {
-        window.open(
-          `https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent(msg)}`,
-          '_blank',
-          'noopener,noreferrer'
-        );
-      }, 250);
-    });
+    aplicarModo(form.dataset.nrModo === 'barbeiro' ? 'barbeiro' : 'cliente');
+
+    if (!form.dataset.nrSubmitBound) {
+      form.dataset.nrSubmitBound = '1';
+      form.addEventListener('submit', (ev) => {
+        if (form.dataset.nrModo !== 'barbeiro') return;
+        if (ev.defaultPrevented || !form.checkValidity()) return;
+
+        const inputEmailCadastro = form.querySelector('#authEmail');
+        const nome = inputNome?.value?.trim() || 'Não informado';
+        const usuario =
+          (inputEmailCadastro?.value?.trim() || inputUser?.value?.trim()) || 'Não informado';
+        const barbearia = inputBarb?.value?.trim() || 'Não informada';
+        const zap = inputZap?.value?.trim() || 'Não informado';
+        const cpf = inputCpf?.value?.trim() || 'Não informado';
+        const indicacao = inputIndicacao?.value?.trim() || 'Nenhuma';
+        const comprovante = inputComp?.files?.[0]?.name || '';
+
+        if (window.NaReguaAprovacoes?.registrarSolicitacao) {
+          window.NaReguaAprovacoes.registrarSolicitacao({
+            nome,
+            usuario,
+            barbearia,
+            telefone: zap,
+            comprovante
+          });
+        }
+
+        const msg = [
+          'Olá GV! Acabei de solicitar minha conta de *Barbeiro* no Na Régua e aguardo aprovação:',
+          `• Nome: ${nome}`,
+          `• Usuário/E-mail: ${usuario}`,
+          `• Barbearia: ${barbearia}`,
+          `• WhatsApp: ${zap}`,
+          `• CPF: ${cpf}`,
+          `• Indicação: ${indicacao}`
+        ].join('\n');
+
+        const erroAntes = (document.getElementById('authErro')?.textContent || '').trim();
+        setTimeout(() => {
+          const authAtual = document.getElementById('authBox');
+          const erroDepois = (document.getElementById('authErro')?.textContent || '').trim();
+          if (!authAtual || authAtual.classList.contains('oculto')) return;
+          if (erroDepois && erroDepois !== erroAntes) return;
+          window.open(
+            `https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent(msg)}`,
+            '_blank',
+            'noopener,noreferrer'
+          );
+        }, 700);
+      });
+    }
   }
 
   let timer = null;

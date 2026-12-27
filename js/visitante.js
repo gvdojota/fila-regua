@@ -2,6 +2,7 @@
   const CHAVE_FILA = window.NaReguaConfig?.chaves?.fila || 'naregua_fila_v2';
   const EVENTO_FILA = window.NaReguaConfig?.eventoFila || 'naregua:fila-alterada';
   const CHAVE_BARBEARIA_ID = 'naregua_cliente_barbearia_id_v2';
+  const CHAVE_CADEIRAS = 'naregua_cadeiras_v1';
 
   const SERVICOS_FALLBACK = [
     { id: 'corte-regua', nome: 'Corte na régua', preco: 30, minutos: 30 },
@@ -43,6 +44,21 @@
 
   function formatarMoeda(v) {
     return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
+  function obterCadeirasAtivas(barbeiroId) {
+    const id = String(barbeiroId || '').trim().toLowerCase();
+    const mapa = lerJson(CHAVE_CADEIRAS, {});
+    const lista = Array.isArray(mapa?.[id]) ? mapa[id] : [];
+    const ativas = lista.filter((c) => c && c.ativa !== false);
+    if (ativas.length) {
+      return ativas.map((c) => ({
+        id: String(c.id || '').trim(),
+        nome: String(c.nome || 'Cadeira').trim(),
+        ativa: true
+      }));
+    }
+    return [{ id: 'padrao', nome: 'Cadeira 1 (Principal)', ativa: true }];
   }
 
   function obterServicosPorBarbeiro(barbeiroId) {
@@ -97,6 +113,24 @@
     salvarFila(filtrada);
   }
 
+  function renderizarCardsServicos(lista, servicoAtivoId) {
+    const ativoId = servicoAtivoId || lista[0]?.id || '';
+    return lista
+      .map(
+        (s) => `
+          <button
+            type="button"
+            class="nr-servico-card ${s.id === ativoId ? 'ativo' : ''}"
+            data-servico-id="${s.id}"
+          >
+            <span class="nr-servico-nome">${s.nome}</span>
+            <span class="nr-servico-meta">${formatarMoeda(s.preco)} · ~${s.minutos} min</span>
+          </button>
+        `
+      )
+      .join('');
+  }
+
   function renderizar(sec, barbeiros, sessao, alvoBarb) {
     if (!sec) return;
 
@@ -112,11 +146,17 @@
     }
 
     const barbPadrao = alvoBarb && alvoBarb.id ? alvoBarb : listaBarbeiros[0];
+    const cadeiras = obterCadeirasAtivas(barbPadrao.id);
     const servicosIniciais = obterServicosPorBarbeiro(barbPadrao.id);
     const filaCompleta = lerFila();
     const filaBarbeiro = filaCompleta.filter(
       (i) => String(i.barbeiroId || '').trim().toLowerCase() === String(barbPadrao.id).trim().toLowerCase()
     );
+    const totalEspera = filaBarbeiro.length;
+    const tempoEstimado = filaBarbeiro.reduce((acc, item) => acc + Math.max(5, Number(item.minutos || 30)), 0);
+    const statusLoja = window.NaReguaCorpo?.obterStatusLoja?.(barbPadrao.id);
+    const lojaAberta = statusLoja ? statusLoja.aberta !== false : true;
+
     const jaNaFila = filaCompleta.find(
       (i) =>
         (sessao?.id && i.clienteId === sessao.id) ||
@@ -135,95 +175,84 @@
     sec.innerHTML = `
       <article class="cartao-corpo">
         <div class="cliente-topo-info">
-          <h2 style="margin:0;">Modo Visitante · Entrar na Fila</h2>
+          <h2 style="margin:0;">Modo Visitante · Check-in</h2>
           <button type="button" id="btnTrocarBarbeariaVisitante" data-acao="trocar-id" aria-label="Trocar barbearia">
             <span>📍</span>
             <span>Trocar barbearia</span>
             <span>⇄</span>
           </button>
         </div>
-        <p>Digite o seu nome e escolha o corte para entrar na fila rápido.</p>
+        <p>Escolha a cadeira e o corte para entrar na fila em poucos segundos.</p>
+
+        <div class="nr-status-grid">
+          <div class="nr-status-box">
+            <strong>${totalEspera}</strong>
+            <span>Na fila</span>
+          </div>
+          <div class="nr-status-box">
+            <strong>~${tempoEstimado} min</strong>
+            <span>Espera est.</span>
+          </div>
+          <div class="nr-status-box">
+            <strong>${lojaAberta ? 'Aberta' : 'Fechada'}</strong>
+            <span>Status</span>
+          </div>
+        </div>
 
         ${
           jaNaFila
             ? `
-          <div class="painel-item" style="margin-top:12px;">
-            <strong>Já está na fila · ${nomeBarbFila}</strong>
-            <span>${jaNaFila.nome} · ${jaNaFila.servicoNome || 'Corte na régua'}</span>
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="btnVerFilaVisitante" class="btn-acao-sm btn-editar">Ver fila</button>
+          <div class="painel-item" style="margin-top:8px;">
+            <strong>Você já está na fila · ${nomeBarbFila}</strong>
+            <span>${jaNaFila.nome}${jaNaFila.cadeiraNome ? ` · ${jaNaFila.cadeiraNome}` : ''} · ${jaNaFila.servicoNome || 'Corte na régua'}</span>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btnVerFilaVisitante" class="btn-chamar">Ver fila</button>
               <button type="button" id="btnSairFilaVisitante" class="btn-acao-sm btn-remover">Sair da fila</button>
             </div>
           </div>
         `
             : `
-          <form id="formVisitanteNome" class="auth-form" style="margin-top:12px;">
+          <form id="formVisitanteNome" class="auth-form" style="margin-top:6px;">
             <label class="auth-campo">
               <span>O seu nome</span>
               <input type="text" id="inputNomeVisitante" required placeholder="ex: Lucas" value="${sessao?.nome && sessao.nome !== 'Visitante' ? sessao.nome : ''}" />
             </label>
             <label class="auth-campo">
-              <span>Barbearia / Cadeira</span>
-              <select id="selectBarbVisitante">
-                ${listaBarbeiros
-                  .map(
-                    (b) =>
-                      `<option value="${b.id}" ${b.id === barbPadrao.id ? 'selected' : ''}>${b.nome}${b.suspensa ? ' · Suspensa' : ''}</option>`
-                  )
+              <span>Cadeira</span>
+              <select id="selectCadeiraVisitante">
+                ${cadeiras
+                  .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
                   .join('')}
               </select>
             </label>
-            <label class="auth-campo">
+            <div class="auth-campo">
               <span>Serviço / Corte</span>
-              <select id="selectServicoVisitante">
-                ${servicosIniciais
-                  .map(
-                    (s) =>
-                      `<option value="${s.id}">${s.nome} · ${formatarMoeda(s.preco)} · ~${s.minutos} min</option>`
-                  )
-                  .join('')}
-              </select>
-            </label>
+              <div id="nrServicosGrid" class="nr-servicos-grid">
+                ${renderizarCardsServicos(servicosIniciais, servicosIniciais[0]?.id)}
+              </div>
+              <input type="hidden" id="selectServicoVisitante" value="${servicosIniciais[0]?.id || ''}" />
+            </div>
             <div id="erroVisitanteFila" class="auth-erro"></div>
             <button type="submit" class="auth-submit">Adicionar nome na fila</button>
           </form>
         `
         }
       </article>
-
-      <article class="cartao-corpo">
-        <h2>Fila atual (${filaBarbeiro.length})</h2>
-        <ul class="painel-lista">
-          ${
-            filaBarbeiro.length
-              ? filaBarbeiro
-                  .map(
-                    (item, i) => `
-                <li class="painel-item">
-                  <strong>#${i + 1} · ${item.nome}</strong>
-                  <span>${item.servicoNome || 'Corte na régua'} · ~${item.minutos || 30} min</span>
-                </li>
-              `
-                  )
-                  .join('')
-              : '<li class="painel-item"><span>Nenhum cliente na fila agora.</span></li>'
-          }
-        </ul>
-      </article>
     `;
 
-    document.getElementById('selectBarbVisitante')?.addEventListener('change', (ev) => {
-      const novoBarbId = String(ev.target.value || barbPadrao.id);
-      const selServ = document.getElementById('selectServicoVisitante');
-      if (!selServ) return;
-      const lista = obterServicosPorBarbeiro(novoBarbId);
-      selServ.innerHTML = lista
-        .map(
-          (s) =>
-            `<option value="${s.id}">${s.nome} · ${formatarMoeda(s.preco)} · ~${s.minutos} min</option>`
-        )
-        .join('');
-    });
+    const grid = document.getElementById('nrServicosGrid');
+    const hiddenInput = document.getElementById('selectServicoVisitante');
+    if (grid && hiddenInput) {
+      grid.querySelectorAll('.nr-servico-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sid = String(btn.dataset.servicoId || '');
+          hiddenInput.value = sid;
+          grid.querySelectorAll('.nr-servico-card').forEach((c) => {
+            c.classList.toggle('ativo', c === btn);
+          });
+        });
+      });
+    }
 
     document.getElementById('btnTrocarBarbeariaVisitante')?.addEventListener('click', () => {
       if (window.NaReguaEscolhaId?.abrirTelaTroca) {
@@ -247,21 +276,23 @@
     document.getElementById('formVisitanteNome')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const nome = String(document.getElementById('inputNomeVisitante')?.value || '').trim();
-      const barbId = String(document.getElementById('selectBarbVisitante')?.value || barbPadrao.id);
+      const selCad = document.getElementById('selectCadeiraVisitante');
+      const cadeiraId = selCad?.value || 'padrao';
+      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 1 (Principal)';
       const servId = String(document.getElementById('selectServicoVisitante')?.value || '');
       const erroEl = document.getElementById('erroVisitanteFila');
+
       if (!nome) {
         if (erroEl) erroEl.textContent = 'Digite o seu nome para entrar na fila.';
         return;
       }
 
-      const barbObj = listaBarbeiros.find((b) => b.id === barbId) || barbPadrao;
-      if (barbeiroEstaSuspenso(barbObj.id)) {
+      if (barbeiroEstaSuspenso(barbPadrao.id)) {
         if (erroEl) erroEl.textContent = 'Esta barbearia está suspensa (30 dias expirados). Aguarde a renovação do admin.';
         return;
       }
 
-      const st = window.NaReguaCorpo?.obterStatusLoja?.(barbObj.id);
+      const st = window.NaReguaCorpo?.obterStatusLoja?.(barbPadrao.id);
       if (st && st.aberta === false) {
         if (erroEl) erroEl.textContent = 'Esta barbearia está fechada no momento.';
         return;
@@ -270,7 +301,7 @@
       window.NaReguaNotificacoesFila?.limparEstado?.();
 
       const clienteId = sessao?.id || `visitante-${Date.now()}`;
-      const servicos = obterServicosPorBarbeiro(barbObj.id);
+      const servicos = obterServicosPorBarbeiro(barbPadrao.id);
       const servEscolhido = servicos.find((s) => s.id === servId) || servicos[0] || SERVICOS_FALLBACK[0];
 
       const atual = lerFila().filter((i) => i.clienteId !== clienteId);
@@ -278,8 +309,10 @@
         clienteId,
         nome,
         usuario: 'visitante',
-        barbeiroId: barbObj.id,
-        barbeiroNome: barbObj.nome,
+        barbeiroId: barbPadrao.id,
+        barbeiroNome: barbPadrao.nome,
+        cadeiraId,
+        cadeiraNome,
         servicoId: servEscolhido.id,
         servicoNome: servEscolhido.nome,
         preco: servEscolhido.preco,
@@ -288,13 +321,13 @@
         entrouEm: Date.now()
       });
       salvarFila(atual);
-      salvarJson(CHAVE_BARBEARIA_ID, barbObj.id);
+      salvarJson(CHAVE_BARBEARIA_ID, barbPadrao.id);
 
       window.NaReguaCorpo?.enviarNotificacao?.({
         destinoPerfil: 'barbeiro',
-        barbeiroId: barbObj.id,
+        barbeiroId: barbPadrao.id,
         titulo: 'Novo visitante na fila',
-        mensagem: `${nome} entrou para ${servEscolhido.nome} (~${servEscolhido.minutos} min).`
+        mensagem: `${nome} entrou (${cadeiraNome}) para ${servEscolhido.nome} (~${servEscolhido.minutos} min).`
       });
 
       window.NaReguaCliente?.definirCatalogo?.('fila');

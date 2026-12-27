@@ -3,6 +3,7 @@
   const EVENTO_FILA = window.NaReguaConfig?.eventoFila || 'naregua:fila-alterada';
   const CHAVE_BARBEARIA_ID = 'naregua_cliente_barbearia_id_v2';
   const CHAVE_PIX_LOJA = 'naregua_pix_loja_v2';
+  const CHAVE_CADEIRAS = 'naregua_cadeiras_v1';
 
   const SERVICOS_FALLBACK = [
     { id: 'corte-regua', nome: 'Corte na régua', preco: 30, minutos: 30 },
@@ -58,6 +59,12 @@
     return Boolean(conta.suspensa) || (Number(conta.expiraEm) > 0 && Date.now() >= Number(conta.expiraEm));
   }
 
+  function contaEhProprioBarbeiro(sessao, barbeiroId) {
+    if (!sessao || sessao.perfil !== 'barbeiro') return false;
+    const idSessao = String(sessao.barbeiroId || sessao.id || '').trim().toLowerCase();
+    return Boolean(idSessao && idSessao === String(barbeiroId || '').trim().toLowerCase());
+  }
+
   function obterPixLoja(barbeiroId = '') {
     const pixModulo = window.NaReguaPix?.obterPix?.(barbeiroId);
     const salvo = lerJson(CHAVE_PIX_LOJA, null);
@@ -109,6 +116,21 @@
       });
     }
     return SERVICOS_FALLBACK;
+  }
+
+  function obterCadeirasAtivas(barbeiroId) {
+    const id = String(barbeiroId || '').trim().toLowerCase();
+    const mapa = lerJson(CHAVE_CADEIRAS, {});
+    const lista = Array.isArray(mapa?.[id]) ? mapa[id] : [];
+    const ativas = lista.filter((c) => c && c.ativa !== false);
+    if (ativas.length) {
+      return ativas.map((c) => ({
+        id: String(c.id || '').trim(),
+        nome: String(c.nome || 'Cadeira').trim(),
+        ativa: true
+      }));
+    }
+    return [{ id: 'padrao', nome: 'Cadeira 1 (Principal)', ativa: true }];
   }
 
   function obterBarbeiros() {
@@ -207,11 +229,34 @@
     `;
   }
 
-  function renderizarCheckin(sec, sessao, barbeiroObj, aberta, suspensa, registroAtual, SERVICOS) {
+  function renderizarCardsServicosCliente(lista, ativoId, desabilitado) {
+    const idAtivo = ativoId || lista[0]?.id || '';
+    return lista
+      .map(
+        (s) => `
+          <button
+            type="button"
+            class="nr-servico-card ${s.id === idAtivo ? 'ativo' : ''}"
+            data-servico-cliente-id="${s.id}"
+            ${desabilitado ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}
+          >
+            <span class="nr-servico-nome">${s.nome}</span>
+            <span class="nr-servico-meta">${formatarMoeda(s.preco)} · ~${s.minutos} min</span>
+          </button>
+        `
+      )
+      .join('');
+  }
+
+  function renderizarCheckin(sec, sessao, barbeiroObj, aberta, suspensa, registroAtual, filaBarbeiro, SERVICOS) {
     const pix = obterPixLoja(barbeiroObj.id);
     const qrSrc = pix.qrUrl || '';
-    const bloqueada = suspensa || !aberta;
+    const filaCruzada = sessao?.perfil === 'barbeiro' && !contaEhProprioBarbeiro(sessao, barbeiroObj.id);
+    const bloqueada = suspensa || !aberta || filaCruzada;
     const cardPlanoHtml = renderizarCardPlanoCliente(sessao, barbeiroObj, aberta);
+    const totalEspera = filaBarbeiro.length;
+    const tempoEstimado = filaBarbeiro.reduce((acc, item) => acc + Math.max(5, Number(item.minutos || 30)), 0);
+    const cadeiras = obterCadeirasAtivas(barbeiroObj.id);
 
     sec.innerHTML = `
       ${cardPlanoHtml}
@@ -227,39 +272,68 @@
         </div>
         <p style="margin-top:6px;">
           ${
-            suspensa
-              ? 'Esta barbearia está suspensa por vencimento dos 30 dias. Aguarde a renovação do admin.'
-              : aberta
-                ? 'Escolha o serviço desejado para entrar na fila.'
-                : 'Esta barbearia está fechada para novos check-ins no momento.'
+            filaCruzada
+              ? 'Contas de barbeiro não podem fazer check-in na fila de outra barbearia.'
+              : suspensa
+                ? 'Esta barbearia está suspensa por vencimento dos 30 dias. Aguarde a renovação do admin.'
+                : aberta
+                  ? 'Escolha a cadeira e o serviço desejado para entrar na fila.'
+                  : 'Esta barbearia está fechada para novos check-ins no momento.'
           }
         </p>
 
-        <form id="formCheckinCliente" class="auth-form" style="margin-top:14px;">
+        <div class="nr-status-grid">
+          <div class="nr-status-box">
+            <strong>${totalEspera}</strong>
+            <span>Na fila</span>
+          </div>
+          <div class="nr-status-box">
+            <strong>~${tempoEstimado} min</strong>
+            <span>Espera est.</span>
+          </div>
+          <div class="nr-status-box">
+            <strong>${suspensa ? 'Suspensa' : aberta ? 'Aberta' : 'Fechada'}</strong>
+            <span>Status</span>
+          </div>
+        </div>
+
+        <form id="formCheckinCliente" class="auth-form" style="margin-top:8px;">
           <label class="auth-campo">
-            <span>Serviço</span>
-            <select id="selectServicoCliente" ${registroAtual || bloqueada ? 'disabled' : ''}>
-              ${SERVICOS.map(
-                (s) =>
-                  `<option value="${s.id}">${s.nome} · ${formatarMoeda(s.preco)} · ~${s.minutos} min</option>`
-              ).join('')}
+            <span>Cadeira</span>
+            <select id="selectCadeiraCliente" ${registroAtual || bloqueada ? 'disabled' : ''}>
+              ${cadeiras
+                .map((c) => `<option value="${c.id}" data-nome="${c.nome}">${c.nome}</option>`)
+                .join('')}
             </select>
           </label>
+
+          <div class="auth-campo">
+            <span>Serviço</span>
+            <div id="nrServicosGridCliente" class="nr-servicos-grid">
+              ${renderizarCardsServicosCliente(SERVICOS, SERVICOS[0]?.id, Boolean(registroAtual || bloqueada))}
+            </div>
+            <input type="hidden" id="selectServicoCliente" value="${SERVICOS[0]?.id || ''}" />
+          </div>
           ${
             registroAtual
               ? `
                   <div class="painel-item">
                     <strong>Você já está na fila</strong>
-                    <span>${registroAtual.servicoNome} · ${formatarMoeda(registroAtual.preco)} · ~${registroAtual.minutos || 30} min</span>
+                    <span>${registroAtual.cadeiraNome ? `${registroAtual.cadeiraNome} · ` : ''}${registroAtual.servicoNome} · ${formatarMoeda(registroAtual.preco)} · ~${registroAtual.minutos || 30} min</span>
                   </div>
-                  <button type="button" id="btnSairFila" class="btn-perigo-conta">Sair da fila</button>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" id="btnIrParaFilaCliente" class="btn-chamar" style="flex:1;">Ver fila</button>
+                    <button type="button" id="btnSairFila" class="btn-perigo-conta" style="flex:1;">Sair da fila</button>
+                  </div>
                 `
               : `<button type="submit" class="auth-submit" ${bloqueada ? 'disabled' : ''}>${
-                  suspensa
-                    ? 'Barbearia suspensa'
-                    : aberta
-                      ? 'Confirmar Check-in na Fila'
-                      : 'Cadeira fechada'
+                  filaCruzada
+                    ? 'Apenas clientes na fila'
+                    : suspensa
+                      ? 'Barbearia suspensa'
+                      : aberta
+                        ? 'Confirmar Check-in na Fila'
+                        : 'Cadeira fechada'
                 }</button>`
           }
         </form>
@@ -292,6 +366,19 @@
       </article>
     `;
 
+    const gridServ = document.getElementById('nrServicosGridCliente');
+    const hiddenServ = document.getElementById('selectServicoCliente');
+    if (gridServ && hiddenServ && !registroAtual && !bloqueada) {
+      gridServ.querySelectorAll('.nr-servico-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          hiddenServ.value = String(btn.dataset.servicoClienteId || '');
+          gridServ.querySelectorAll('.nr-servico-card').forEach((c) => {
+            c.classList.toggle('ativo', c === btn);
+          });
+        });
+      });
+    }
+
     const urlLoja = window.NaReguaPix?.construirUrlBarbearia?.(barbeiroObj.id) || window.location.href;
     const payloadQr =
       pix.payload ||
@@ -309,6 +396,12 @@
     if (canvasQr && window.NaReguaPix?.desenharQrCanvas) {
       window.NaReguaPix.desenharQrCanvas(canvasQr, payloadQr);
     }
+
+    document.getElementById('btnIrParaFilaCliente')?.addEventListener('click', () => {
+      catalogoAtivo = 'fila';
+      window.NaReguaRodape?.ativarAba?.('aba-cliente', { catalogo: 'fila' });
+      renderizarCliente();
+    });
 
     document.getElementById('btnCopiarPixPlanoCliente')?.addEventListener('click', async () => {
       const btn = document.getElementById('btnCopiarPixPlanoCliente');
@@ -371,12 +464,20 @@
 
     document.getElementById('formCheckinCliente')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (filaCruzada) {
+        window.alert('Contas de barbeiro não podem entrar na fila de outra barbearia.');
+        return;
+      }
       if (barbeiroEstaSuspenso(barbeiroObj.id)) {
         window.alert('Esta barbearia está suspensa por vencimento dos 30 dias. Aguarde a renovação do admin.');
         return;
       }
       const st = window.NaReguaCorpo?.obterStatusLoja?.(barbeiroObj.id);
       if (st && st.aberta === false) return;
+
+      const selCad = document.getElementById('selectCadeiraCliente');
+      const cadeiraId = selCad?.value || 'padrao';
+      const cadeiraNome = selCad?.selectedOptions?.[0]?.dataset?.nome || 'Cadeira 1 (Principal)';
 
       const servId = document.getElementById('selectServicoCliente')?.value || SERVICOS[0].id;
       const serv = SERVICOS.find((s) => s.id === servId) || SERVICOS[0];
@@ -390,6 +491,8 @@
         usuario: sessao.usuario,
         barbeiroId: barbeiroObj.id,
         barbeiroNome: barbeiroObj.nome,
+        cadeiraId,
+        cadeiraNome,
         servicoId: serv.id,
         servicoNome: serv.nome,
         preco: serv.preco,
@@ -402,7 +505,7 @@
         destinoPerfil: 'barbeiro',
         barbeiroId: barbeiroObj.id,
         titulo: 'Novo cliente na fila',
-        mensagem: `${sessao.nome} entrou para ${serv.nome} (~${serv.minutos} min).`
+        mensagem: `${sessao.nome} entrou (${cadeiraNome}) para ${serv.nome} (~${serv.minutos} min).`
       });
 
       catalogoAtivo = 'fila';
@@ -423,8 +526,17 @@
       return serv ? serv.minutos : 30;
     };
 
+    const pegarIniciais = (nome) => {
+      const partes = String(nome || 'CL').trim().split(/\s+/).filter(Boolean);
+      if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
+      return String(partes[0] || 'CL').slice(0, 2).toUpperCase();
+    };
+
     const ehMeuRegistro = (item) => {
       if (!item) return false;
+      if (sessao?.perfil === 'barbeiro' && !contaEhProprioBarbeiro(sessao, barbeiroObj.id)) {
+        return false;
+      }
       if (sessao?.id && item.clienteId === sessao.id) return true;
       if (
         sessao?.visitante &&
@@ -438,11 +550,17 @@
     };
 
     const naCadeira = filaBarbeiro[0] || null;
-    const proximo = filaBarbeiro[1] || null;
     const esperaLista = filaBarbeiro.slice(1);
     const euNaCadeira = ehMeuRegistro(naCadeira);
+    const minhaPosicao = filaBarbeiro.findIndex((item) => ehMeuRegistro(item));
 
     let acumuladoMin = naCadeira ? tempoDoItem(naCadeira) : 0;
+    let minhaEsperaMin = 0;
+    if (minhaPosicao > 0) {
+      for (let i = 0; i < minhaPosicao; i++) {
+        minhaEsperaMin += tempoDoItem(filaBarbeiro[i]);
+      }
+    }
 
     sec.innerHTML = `
       <article class="cartao-corpo">
@@ -451,65 +569,81 @@
           <span class="subfiltro-chip ativo">${barbeiroObj.nome}</span>
         </div>
 
-        <div class="destaque-cadeira">
-          <div class="destaque-cadeira-tag">✂️ NA CADEIRA AGORA</div>
-          <div class="destaque-cadeira-nome">${naCadeira ? `${naCadeira.nome}${euNaCadeira ? ' (você)' : ''}` : 'Cadeira livre'}</div>
-          <div class="destaque-cadeira-sub">
+        <div class="nr-hero-cadeira">
+          <div class="nr-hero-topo">
+            <span class="nr-live-badge"><span class="nr-live-dot"></span> NA CADEIRA AGORA</span>
+            <span class="subfiltro-chip">${filaBarbeiro.length} na fila</span>
+          </div>
+          <div class="nr-hero-nome">
+            ${naCadeira ? naCadeira.nome : 'Cadeira livre'}
+            ${euNaCadeira ? '<span class="nr-badge-voce" style="vertical-align:middle;margin-left:6px;">VOCÊ</span>' : ''}
+          </div>
+          <div class="nr-hero-meta">
             ${
               naCadeira
-                ? `${naCadeira.servicoNome || 'Corte'} · ~${tempoDoItem(naCadeira)} min`
-                : 'Aguardando próximo cliente'
+                ? `${naCadeira.cadeiraNome ? `${naCadeira.cadeiraNome} · ` : ''}${naCadeira.servicoNome || 'Corte'} · ~${tempoDoItem(naCadeira)} min`
+                : 'Aguardando o próximo cliente entrar'
             }
           </div>
           ${
             euNaCadeira
-              ? `<div class="fila-card-acoes" style="margin-top:10px;"><button type="button" class="btn-acao-sm btn-remover" data-sair-fila="1">Sair da fila</button></div>`
+              ? `<div style="margin-top:4px;"><button type="button" class="btn-acao-sm btn-remover" data-sair-fila="1">Sair da fila</button></div>`
               : ''
           }
         </div>
 
-        <div class="proximo-box">
-          <div>
-            <small>Próximo da fila</small>
-            <strong>${proximo ? `${proximo.nome} (~${naCadeira ? tempoDoItem(naCadeira) : 0} min)` : 'Nenhum'}</strong>
+        ${
+          minhaPosicao > 0
+            ? `
+          <div class="nr-meu-status">
+            <div>
+              <strong>Sua posição: #${minhaPosicao + 1} na fila</strong>
+              <span>Previsão: ~${formatarHoraEm(minhaEsperaMin)} (espera de ~${minhaEsperaMin} min)</span>
+            </div>
+            <button type="button" class="btn-acao-sm btn-remover" data-sair-fila="1">Sair</button>
           </div>
-          <span class="subfiltro-chip ativo">${filaBarbeiro.length} na fila</span>
-        </div>
+        `
+            : ''
+        }
       </article>
 
       <article class="cartao-corpo">
-        <h2>Fila de Espera</h2>
-        <p>Estimativa calculada com base no tempo de cada corte.</p>
+        <div class="cliente-topo-info">
+          <h2 style="margin:0;">Fila de Espera</h2>
+          <span class="fila-card-meta">${esperaLista.length} aguardando</span>
+        </div>
 
         ${
           esperaLista.length
-            ? esperaLista
-                .map((item, i) => {
-                  const duracao = tempoDoItem(item);
-                  const inicioMin = acumuladoMin;
-                  const horaInicio = formatarHoraEm(inicioMin);
-                  acumuladoMin += duracao;
-                  const souEu = ehMeuRegistro(item);
+            ? `<div class="nr-fila-lista">
+                ${esperaLista
+                  .map((item, i) => {
+                    const duracao = tempoDoItem(item);
+                    const inicioMin = acumuladoMin;
+                    const horaInicio = formatarHoraEm(inicioMin);
+                    acumuladoMin += duracao;
+                    const souEu = ehMeuRegistro(item);
 
-                  return `
-                    <div class="fila-card-item">
-                      <div class="fila-card-topo">
-                        <span class="fila-card-pos">#${i + 2}</span>
-                        <span class="fila-card-nome">${item.nome}${souEu ? ' (você)' : ''}</span>
+                    return `
+                      <div class="nr-fila-row ${souEu ? 'sou-eu' : ''}">
+                        <div class="nr-avatar-iniciais">${pegarIniciais(item.nome)}</div>
+                        <div class="nr-fila-info">
+                          <div class="nr-fila-nome">
+                            <span>#${i + 2} · ${item.nome}</span>
+                            ${souEu ? '<span class="nr-badge-voce">Você</span>' : ''}
+                          </div>
+                          <div class="nr-fila-sub">${item.cadeiraNome ? `${item.cadeiraNome} · ` : ''}${item.servicoNome || 'Corte'} · ~${duracao} min</div>
+                        </div>
+                        <div class="nr-fila-tempo">
+                          <strong>~${horaInicio}</strong>
+                          <span>+${inicioMin} min</span>
+                        </div>
                       </div>
-                      <div class="fila-card-meta">
-                        ${item.servicoNome || 'Corte'} · ${duracao} min · Espera: ~${inicioMin} min (previsão ~${horaInicio})
-                      </div>
-                      ${
-                        souEu
-                          ? `<div class="fila-card-acoes"><button type="button" class="btn-acao-sm btn-remover" data-sair-fila="1">Sair da fila</button></div>`
-                          : ''
-                      }
-                    </div>
-                  `;
-                })
-                .join('')
-            : '<p style="margin-top:10px;">Ninguém aguardando na fila de espera.</p>'
+                    `;
+                  })
+                  .join('')}
+              </div>`
+            : '<div class="nr-fila-vazia" style="margin-top:12px;">Ninguém aguardando na fila de espera agora.</div>'
         }
       </article>
     `;
@@ -567,7 +701,7 @@
     if (catalogoAtivo === 'fila') {
       renderizarFila(sec, sessao, alvoBarb, filaBarbeiro, SERVICOS);
     } else {
-      renderizarCheckin(sec, sessao, alvoBarb, aberta, suspensa, registroAtual, SERVICOS);
+      renderizarCheckin(sec, sessao, alvoBarb, aberta, suspensa, registroAtual, filaBarbeiro, SERVICOS);
     }
   }
 

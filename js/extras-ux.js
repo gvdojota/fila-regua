@@ -16,10 +16,35 @@
     window.navigator.standalone === true;
 
   let deferredPrompt = null;
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    document.dispatchEvent(new CustomEvent('naregua:pwa-pronto'));
   });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    document.getElementById('nrPwaBanner')?.remove();
+  });
+
+  async function acionarInstalacaoPwa() {
+    if (!deferredPrompt) return false;
+    const promptAtual = deferredPrompt;
+    deferredPrompt = null;
+    try {
+      promptAtual.prompt();
+      const escolha = await promptAtual.userChoice;
+      return escolha?.outcome === 'accepted';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  window.NaReguaPWA = {
+    podeInstalar: () => Boolean(deferredPrompt),
+    instalar: acionarInstalacaoPwa
+  };
 
   function iconeWhatsappSvg() {
     return `
@@ -75,6 +100,11 @@
 
     banner.querySelector('#nrBtnInstalarPwa')?.addEventListener('click', async () => {
       if (ehAndroid) {
+        const instalou = await acionarInstalacaoPwa();
+        if (instalou) {
+          banner.remove();
+          return;
+        }
         const a = document.createElement('a');
         a.href = LINK_APK;
         a.download = 'na-regua.apk';
@@ -91,13 +121,11 @@
         return;
       }
 
-      if (deferredPrompt) {
-        deferredPrompt.prompt();
-        await deferredPrompt.userChoice.catch(() => {});
-        deferredPrompt = null;
+      const instalou = await acionarInstalacaoPwa();
+      if (instalou) {
         banner.remove();
       } else {
-        alert('No celular: toque nos 3 pontos do navegador (ou Compartilhar no iPhone) e escolha "Adicionar à Tela de Início".');
+        alert('No telemóvel: toque nos 3 pontos do navegador (ou Compartilhar no iPhone) e escolha "Adicionar à Tela de Início".');
       }
     });
   }
@@ -120,7 +148,9 @@
     if (!track) return;
     let total = 0;
     try {
-      const fila = JSON.parse(localStorage.getItem('naregua_fila_v2') || '[]');
+      const fila = window.NaReguaDB?.lerCacheLocal
+        ? window.NaReguaDB.lerCacheLocal('naregua_fila_v2', [])
+        : JSON.parse(localStorage.getItem('naregua_fila_v2') || '[]');
       total = Array.isArray(fila) ? fila.length : 0;
     } catch (_) {}
     track.textContent = `✂️ Na Régua · Fila em tempo real: ${total} cliente(s) a aguardar  •  🎁 Indique um amigo e ganhe desconto no próximo corte  •  ⚡ Ative as notificações para ser avisado na sua vez!`;
@@ -227,6 +257,7 @@
         } else if (acao === 'conta') {
           window.NaReguaCorpo?.abrirContaModal?.();
         } else if (acao === 'sair') {
+          window.NaReguaAuth?.sairAdmin?.().catch(() => {});
           window.NaReguaCorpo?.sair?.();
         }
       });
@@ -347,6 +378,13 @@
     document.body.classList.toggle('nr-com-footer-fixo', temBarraAbas);
     configurarRodapeAutoRetratil(footerApp, temBarraAbas);
   }
+
+  window.NaReguaUX = {
+    montarBannerPwa,
+    atualizarTicker,
+    montarCardsPromoCliente,
+    montarFooterDev
+  };
 
   function iniciar() {
     montarBannerPwa();

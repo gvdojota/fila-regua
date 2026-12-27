@@ -14,6 +14,8 @@
     window.NaReguaAdminContas?.montar?.();
     window.NaReguaPix?.renderizar?.();
     window.NaReguaPix?.sincronizar?.();
+    window.NaReguaUX?.montarFooterDev?.();
+    window.NaReguaUX?.montarCardsPromoCliente?.();
   }
 
   if (document.readyState === 'loading') {
@@ -26,9 +28,16 @@
     window.NaReguaConfig?.eventoSessao || 'naregua:sessao-alterada';
   const eventoEstado =
     window.NaReguaConfig?.eventoEstado || 'naregua:estado-alterado';
+
   document.addEventListener(eventoSessao, iniciarApp);
   document.addEventListener(eventoEstado, () => {
     window.NaReguaAdminContas?.montar?.();
     window.NaReguaPix?.renderizar?.();
+    window.NaReguaUX?.atualizarTicker?.();
+    window.NaReguaUX?.montarCardsPromoCliente?.();
+    window.NaReguaUX?.montarFooterDev?.();
+  });
+  document.addEventListener('naregua:pwa-pronto', () => {
+    window.NaReguaUX?.montarBannerPwa?.();
   });
 })();
