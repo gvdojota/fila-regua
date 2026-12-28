@@ -1,4 +1,80 @@
 (function () {
+  function injetarEstilosAtualizar() {
+    if (document.getElementById('nr-estilo-btn-atualizar')) return;
+    const style = document.createElement('style');
+    style.id = 'nr-estilo-btn-atualizar';
+    style.textContent = `
+      @keyframes nrGirarAtualizar {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      #btnAtualizarTopo.nr-btn-atualizar {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 10px;
+        border: 1px solid rgba(74, 222, 128, 0.4);
+        background: rgba(22, 163, 74, 0.14);
+        color: #4ade80;
+        font-weight: 700;
+        transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+      }
+      #btnAtualizarTopo.nr-btn-atualizar:hover {
+        background: rgba(22, 163, 74, 0.24);
+        border-color: rgba(74, 222, 128, 0.7);
+      }
+      #btnAtualizarTopo.nr-btn-atualizar:active {
+        transform: scale(0.95);
+      }
+      #btnAtualizarTopo.nr-btn-atualizar.atualizando {
+        opacity: 0.85;
+        cursor: wait;
+        pointer-events: none;
+      }
+      #btnAtualizarTopo.nr-btn-atualizar.atualizando svg {
+        animation: nrGirarAtualizar 0.75s linear infinite;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  async function forcarAtualizacaoCompleta(btn) {
+    if (btn) {
+      btn.classList.add('atualizando');
+      btn.disabled = true;
+      const span = btn.querySelector('span');
+      if (span) span.textContent = 'Atualizando...';
+    }
+
+    try {
+      // 1. Limpa todo o Cache Storage do navegador
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+
+      // 2. Força o Service Worker a buscar versão nova no Firebase
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          regs.map(async (reg) => {
+            try {
+              await reg.update();
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            } catch (_) {}
+          })
+        );
+      }
+    } catch (_) {}
+
+    // 3. Recarrega a página quebrando cache HTTP (mantendo ?id=... se existir)
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', String(Date.now()));
+    window.location.replace(url.toString());
+  }
+
   function obterIniciais(nome) {
     const partes = String(nome || '').trim().split(/\s+/).filter(Boolean);
     if (!partes.length) return 'NR';
@@ -45,7 +121,7 @@
 
   function iconeAtualizarSvg() {
     return `
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <polyline points="23 4 23 10 17 10"></polyline>
         <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
       </svg>
@@ -53,6 +129,8 @@
   }
 
   function renderizarCabecalho() {
+    injetarEstilosAtualizar();
+
     const slot = document.getElementById('topoApp') || document.getElementById('slot-cabecalho');
     if (!slot) return;
 
@@ -156,11 +234,12 @@
             <button
               type="button"
               id="btnAtualizarTopo"
-              class="nr-chip-btn"
-              title="Atualizar"
-              aria-label="Atualizar"
+              class="nr-chip-btn nr-btn-atualizar"
+              title="Limpar cache e atualizar o app"
+              aria-label="Atualizar app"
             >
               ${iconeAtualizarSvg()}
+              <span>Atualizar</span>
             </button>
           </div>
 
@@ -212,11 +291,8 @@
       window.NaReguaRodape?.ativarAba?.('aba-inbox');
     });
 
-    document.getElementById('btnAtualizarTopo')?.addEventListener('click', () => {
-      window.NaReguaCorpo?.montar?.();
-      window.NaReguaCliente?.renderizar?.();
-      window.NaReguaBarbeiro?.renderizar?.();
-      window.NaReguaAdmin?.renderizar?.();
+    document.getElementById('btnAtualizarTopo')?.addEventListener('click', (ev) => {
+      forcarAtualizacaoCompleta(ev.currentTarget);
     });
   }
 
@@ -229,5 +305,8 @@
   document.addEventListener('naregua:perfil-alterado', renderizarCabecalho);
   document.addEventListener('naregua:sessao-alterada', renderizarCabecalho);
   document.addEventListener('naregua:estado-alterado', renderizarCabecalho);
-  window.NaReguaCabecalho = { renderizar: renderizarCabecalho };
+  window.NaReguaCabecalho = {
+    renderizar: renderizarCabecalho,
+    forcarAtualizacao: forcarAtualizacaoCompleta
+  };
 })();
