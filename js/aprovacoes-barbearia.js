@@ -3,6 +3,7 @@
   const CHAVE_APROVADOS = 'naregua_barbearias_aprovadas_v1';
   const DIAS_APROVACAO = 30;
   const MS_30_DIAS = DIAS_APROVACAO * 24 * 60 * 60 * 1000;
+  const META_INDICACOES = 2;
 
   function lerJson(chave, fallback) {
     try {
@@ -50,16 +51,57 @@
     salvarJson(CHAVE_APROVADOS, mapa && typeof mapa === 'object' ? mapa : {});
   }
 
+  function extrairIndicacao(solicitacao) {
+    if (!solicitacao) return '';
+    if (solicitacao.indicacao && String(solicitacao.indicacao).trim()) {
+      return String(solicitacao.indicacao).trim();
+    }
+    const comp = String(solicitacao.comprovante || '');
+    const match = comp.match(/indicado por:\s*(.+)$/i);
+    return match && match[1] ? match[1].trim() : '';
+  }
+
+  function contarIndicacoes() {
+    const lista = lerSolicitacoes();
+    const mapa = new Map();
+
+    lista.forEach((s) => {
+      if (!s || s.status !== 'aprovada') return;
+      const indBruto = extrairIndicacao(s);
+      if (!indBruto) return;
+
+      const chave = normalizar(indBruto).replace(/^@+/, '');
+      if (!chave) return;
+
+      const atual = mapa.get(chave) || {
+        chave,
+        nome: indBruto,
+        total: 0,
+        mesesGratis: 0,
+        indicados: []
+      };
+
+      atual.total += 1;
+      atual.mesesGratis = Math.floor(atual.total / META_INDICACOES);
+      atual.indicados.push(s.barbearia || s.nome || s.usuario);
+      mapa.set(chave, atual);
+    });
+
+    return Array.from(mapa.values()).sort((a, b) => b.total - a.total);
+  }
+
   function registrarSolicitacao({
     nome,
     usuario,
     barbearia,
     telefone = '',
-    comprovante = ''
+    comprovante = '',
+    indicacao = ''
   }) {
     const nomeLimpo = String(nome || '').trim();
     const userLimpo = normalizar(usuario).replace(/^@+/, '');
     const barbLimpa = String(barbearia || '').trim();
+    const indLimpa = String(indicacao || '').trim() || extrairIndicacao({ comprovante });
 
     if (!barbLimpa) {
       return { ok: false, erro: 'Informe o nome da barbearia.' };
@@ -79,6 +121,7 @@
         barbearia: barbLimpa,
         telefone: String(telefone || lista[existenteIdx].telefone || '').trim(),
         comprovante: String(comprovante || lista[existenteIdx].comprovante || '').trim(),
+        indicacao: indLimpa || lista[existenteIdx].indicacao || '',
         atualizadoEm: Date.now()
       };
       salvarSolicitacoes(lista);
@@ -92,6 +135,7 @@
       barbearia: barbLimpa,
       telefone: String(telefone || '').trim(),
       comprovante: String(comprovante || '').trim(),
+      indicacao: indLimpa,
       status: 'pendente',
       criadoEm: Date.now()
     };
@@ -159,7 +203,6 @@
         window.NaReguaCorpo.salvarContas(atualizadas);
       }
 
-      // Grava automaticamente em usuarios/{uid} no Firestore
       const uid = contaAprovada?.firebaseUid || contaAprovada?.id;
       if (uid && window.NaReguaSync?.db) {
         window.NaReguaSync.db
@@ -214,6 +257,7 @@
     const lista = lerSolicitacoes();
     const pendentes = lista.filter((s) => s.status === 'pendente');
     const aprovadas = lista.filter((s) => s.status === 'aprovada');
+    const indicacoes = contarIndicacoes();
 
     container.innerHTML = `
       <div class="cartao-corpo" id="nrCardAprovacoesAdmin">
@@ -226,23 +270,62 @@
           ${
             pendentes.length
               ? pendentes
-                  .map(
-                    (s) => `
+                  .map((s) => {
+                    const ind = extrairIndicacao(s);
+                    return `
                   <li class="painel-item">
                     <strong>${escapar(s.barbearia)}</strong>
                     <span>@${escapar(s.usuario)} · ${escapar(s.nome)} · ${formatarData(s.criadoEm)}</span>
-                    ${s.comprovante ? `<span>Comprovante anexado</span>` : ''}
+                    ${ind ? `<span style="color:#facc15;font-weight:700;">🎁 Indicado por: ${escapar(ind)}</span>` : ''}
                     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
                       <button type="button" class="btn-acao-sm btn-editar" data-aprovar-id="${escapar(s.id)}">Aprovar 30 dias</button>
                       <button type="button" class="btn-acao-sm btn-remover" data-recusar-id="${escapar(s.id)}">Recusar</button>
                     </div>
                   </li>
-                `
-                  )
+                `;
+                  })
                   .join('')
               : '<li class="painel-item"><span>Nenhuma solicitação pendente no momento.</span></li>'
           }
         </ul>
+
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--borda-suave);">
+          <div class="admin-topo">
+            <h4 style="margin:0;">🎁 Indicações (${META_INDICACOES} = 1 mês grátis)</h4>
+            <span class="nr-badge nr-badge-ok">${indicacoes.length} indicador(es)</span>
+          </div>
+
+          <ul class="painel-lista" style="margin-top:8px;">
+            ${
+              indicacoes.length
+                ? indicacoes
+                    .map((item) => {
+                      const liberado = item.mesesGratis > 0;
+                      const progresso = item.total % META_INDICACOES;
+                      return `
+                    <li class="painel-item">
+                      <div class="painel-topo">
+                        <strong>${escapar(item.nome)}</strong>
+                        <span class="nr-badge ${liberado ? 'nr-badge-ok' : 'nr-badge-alerta'}">
+                          ${item.total}/${META_INDICACOES} indicações
+                        </span>
+                      </div>
+                      <span style="font-size:0.82rem;color:var(--texto-secundario);">
+                        Barbearias: ${item.indicados.map(escapar).join(', ')}
+                      </span>
+                      ${
+                        liberado
+                          ? `<span style="color:#4ade80;font-weight:700;font-size:0.84rem;">🎉 ${item.mesesGratis} mês(es) grátis liberado(s)!${progresso > 0 ? ` (${progresso}/${META_INDICACOES} para o próximo)` : ''}</span>`
+                          : `<span style="font-size:0.8rem;color:var(--texto-secundario);">Falta ${META_INDICACOES - item.total} indicação aprovada para liberar 1 mês grátis.</span>`
+                      }
+                    </li>
+                  `;
+                    })
+                    .join('')
+                : '<li class="painel-item"><span>Nenhuma indicação contabilizada ainda.</span></li>'
+            }
+          </ul>
+        </div>
 
         ${
           aprovadas.length
@@ -251,14 +334,15 @@
           <ul class="painel-lista">
             ${aprovadas
               .slice(0, 10)
-              .map(
-                (s) => `
+              .map((s) => {
+                const ind = extrairIndicacao(s);
+                return `
                 <li class="painel-item">
                   <strong>${escapar(s.barbearia)} (@${escapar(s.usuario)})</strong>
-                  <span>Vence em: ${formatarData(s.expiraEm)}</span>
+                  <span>Vence em: ${formatarData(s.expiraEm)}${ind ? ` · Indicado por: ${escapar(ind)}` : ''}</span>
                 </li>
-              `
-              )
+              `;
+              })
               .join('')}
           </ul>
         `
@@ -285,6 +369,8 @@
   window.NaReguaAprovacoes = {
     lerSolicitacoes,
     lerAprovados,
+    extrairIndicacao,
+    contarIndicacoes,
     registrarSolicitacao,
     aprovarSolicitacao,
     recusarSolicitacao,

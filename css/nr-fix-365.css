@@ -223,3 +223,17 @@ body {
 #authForm input[placeholder*="obrigatorio"] {
   display: none !important;
 }
+/* ===== AJUSTE DO RODAPÉ NO CELULAR (iPhone / Safe Area) ===== */
+#rodapeApp {
+  padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  padding-top: 8px !important;
+}
+
+.rodape-nav {
+  padding-bottom: 4px !important;
+}
+
+/* Dá espaço no final do conteúdo para o rodapé fixo não cobrir o card PIX da Barbearia */
+#corpoApp {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+}

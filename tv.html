@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Na Régua · Modo TV</title>
+  <link rel="stylesheet" href="./css/tv.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div class="logo">📺 NA RÉGUA · MODO TV</div>
+
+    <div id="telaPareamento" class="card">
+      <h1 class="card-titulo">Conecte esta TV ao seu painel</h1>
+      <p class="sub sub-topo">
+        No seu celular, abra <strong>Configuração → Parear com Smart TV</strong> e digite o código abaixo:
+      </p>
+      <div id="codigoTv" class="codigo-box">------</div>
+      <p id="statusPareamento" class="sub">Aguardando pareamento...</p>
+    </div>
+
+    <div id="telaFila" class="card oculto">
+      <div class="tag">NA CADEIRA AGORA</div>
+      <div id="tvAtualNome" class="nome-atual">Cadeira livre</div>
+      <div id="tvAtualSub" class="info-atual">Aguardando próximo cliente</div>
+
+      <div class="proximo">
+        <div>
+          <small>Próximo da fila</small>
+          <strong id="tvProximoNome">Nenhum</strong>
+        </div>
+        <span id="tvTotalFila" class="badge">0 na fila</span>
+      </div>
+
+      <button type="button" id="btnDesconectarTv" class="btn-desconectar">Desconectar TV</button>
+    </div>
+  </div>
+
+  <!-- Firebase SDK (compat) igual ao index.html -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <!-- Configuração e sincronização do seu projeto -->
+  <script src="./js/config.js"></script>
+  <script src="./js/sync-nuvem.js"></script>
+
+  <script>
+    (function () {
+      const CHAVE_CODIGO = 'naregua_tv_codigo';
+      const CHAVE_BARBEIRO = 'naregua_tv_barbeiro';
+
+      const telaPareamento = document.getElementById('telaPareamento');
+      const telaFila = document.getElementById('telaFila');
+      const codigoTvEl = document.getElementById('codigoTv');
+      const statusEl = document.getElementById('statusPareamento');
+      const atualNomeEl = document.getElementById('tvAtualNome');
+      const atualSubEl = document.getElementById('tvAtualSub');
+      const proximoNomeEl = document.getElementById('tvProximoNome');
+      const totalFilaEl = document.getElementById('tvTotalFila');
+
+      const db = window.NaReguaSync?.db || (window.firebase?.firestore?.());
+      if (!db) {
+        statusEl.textContent = 'Erro: Firebase não carregado. Confira config.js e sync-nuvem.js.';
+        return;
+      }
+
+      function gerarCodigo() {
+        return String(Math.floor(100000 + Math.random() * 900000));
+      }
+
+      function mostrarFila(barbeiroId) {
+        telaPareamento.classList.add('oculto');
+        telaFila.classList.remove('oculto');
+
+        db.collection('filas').doc(String(barbeiroId)).onSnapshot((snap) => {
+          const dados = snap.exists ? snap.data() : {};
+          const lista = Array.isArray(dados.fila) ? dados.fila : [];
+          const atual = lista[0] || null;
+          const proximo = lista[1] || null;
+
+          atualNomeEl.textContent = atual ? atual.nome : 'Cadeira livre';
+          atualSubEl.textContent = atual
+            ? `${atual.servicoNome || 'Corte Social'}${atual.barbeiroId ? ' · ' + atual.barbeiroId : ''}`
+            : 'Aguardando próximo cliente';
+          proximoNomeEl.textContent = proximo ? proximo.nome : 'Nenhum';
+          totalFilaEl.textContent = `${lista.length} na fila`;
+        });
+      }
+
+      document.getElementById('btnDesconectarTv').addEventListener('click', () => {
+        localStorage.removeItem(CHAVE_BARBEIRO);
+        localStorage.removeItem(CHAVE_CODIGO);
+        location.reload();
+      });
+
+      const salvoBarbeiro = localStorage.getItem(CHAVE_BARBEIRO);
+      if (salvoBarbeiro) {
+        mostrarFila(salvoBarbeiro);
+        return;
+      }
+
+      let codigo = localStorage.getItem(CHAVE_CODIGO);
+      if (!codigo) {
+        codigo = gerarCodigo();
+        localStorage.setItem(CHAVE_CODIGO, codigo);
+      }
+      codigoTvEl.textContent = codigo;
+
+      const ref = db.collection('tv_pareamento').doc(codigo);
+      ref.set({
+        status: 'aguardando',
+        criadoEm: Date.now()
+      }, { merge: true });
+
+      ref.onSnapshot((snap) => {
+        const d = snap.exists ? snap.data() : null;
+        if (d && d.status === 'pareado' && d.barbeiroId) {
+          localStorage.setItem(CHAVE_BARBEIRO, d.barbeiroId);
+          mostrarFila(d.barbeiroId);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

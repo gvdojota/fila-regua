@@ -497,6 +497,7 @@
             <div class="painel-lista" style="margin-top:14px;">
               <strong>📺 EXIBIÇÃO PARA MONITOR / TV</strong>
               <button type="button" id="btnAbrirModoTv" class="auth-aba ativa">📺 Abrir Modo TV</button>
+              <button type="button" id="btnParearSmartTv" class="auth-aba" style="margin-top:8px;">🔗 Parear com Smart TV</button>
             </div>
 
             ${
@@ -625,6 +626,28 @@
       secConfig.querySelector('#btnAbrirModoTv')?.addEventListener('click', () => {
         modoTvAtivo = true;
         renderizarModoTv();
+      });
+
+      secConfig.querySelector('#btnParearSmartTv')?.addEventListener('click', async () => {
+        const codigo = String(window.prompt('Digite o código de 6 dígitos que aparece na TV:') || '').trim();
+        if (!codigo) return;
+        const db = window.NaReguaSync?.db || window.firebase?.firestore?.();
+        if (!db) {
+          window.alert('Firebase não inicializado neste dispositivo.');
+          return;
+        }
+        const barbeiroId = sessao.barbeiroId || D.normalizarUsuario(sessao.usuario);
+        try {
+          await db.collection('tv_pareamento').doc(codigo).set({
+            status: 'pareado',
+            barbeiroId,
+            barbearia: sessao.barbearia || sessao.nome || '',
+            pareadoEm: Date.now()
+          }, { merge: true });
+          window.alert('✅ TV pareada com sucesso! Ela já deve abrir a fila.');
+        } catch (_) {
+          window.alert('Não foi possível parear. Confira o código e sua conexão.');
+        }
       });
 
       secConfig.querySelector('#chkVibrarProximo')?.addEventListener('change', (ev) => D.salvarConfigApp({ vibrarProximo: ev.target.checked }));
