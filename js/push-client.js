@@ -64,5 +64,20 @@
     }
   }
 
+  async function garantirPushAtivo() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      await ativarPush();
+    } catch (_) {}
+  }
+
+  document.addEventListener('naregua:sessao-alterada', garantirPushAtivo);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(garantirPushAtivo, 1500));
+  } else {
+    setTimeout(garantirPushAtivo, 1500);
+  }
+
   window.NaReguaPush = { ativar: ativarPush, enviar: enviarPushParaUsuario };
 })();
