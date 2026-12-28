@@ -107,12 +107,6 @@
         tag
       });
     }
-
-    const sessao = obterSessao();
-    const idAlvo = String(sessao?.clienteId || sessao?.id || '').trim().toLowerCase();
-    if (idAlvo && typeof window.NaReguaPush?.enviar === 'function') {
-      window.NaReguaPush.enviar(idAlvo, titulo, mensagem, tag);
-    }
   }
 
   function verificar() {

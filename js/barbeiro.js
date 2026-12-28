@@ -35,7 +35,6 @@
   let formNovoCorteAberto = false;
   let indiceEditandoCorte = null;
   let filtroPgtoHist = 'todos';
-  let periodoHist = 'mensal';
   let travaAcao = false;
 
   function lerJson(chave, fallback) {
@@ -58,27 +57,6 @@
     try {
       localStorage.setItem(chave, JSON.stringify(valor));
     } catch (_) {}
-  }
-
-  function chaveMesAtual() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  }
-
-  function limparHistoricoMesesAnteriores() {
-    const mesAtual = chaveMesAtual();
-    const lista = lerJson(CHAVE_HISTORICO, []);
-    if (!Array.isArray(lista)) return [];
-    const doMes = lista.filter((h) => {
-      if (!h || !h.concluidoEm) return false;
-      const d = new Date(Number(h.concluidoEm));
-      const mesItem = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      return mesItem === mesAtual;
-    });
-    if (doMes.length !== lista.length) {
-      salvarJson(CHAVE_HISTORICO, doMes);
-    }
-    return doMes;
   }
 
   function normId(v) {
@@ -440,10 +418,10 @@
     return { label: 'Pendente', bg: 'rgba(250, 204, 21, 0.16)', color: '#facc15', border: 'rgba(250, 204, 21, 0.45)' };
   }
 
-  function registrarConclusao(barbeiroId, idsAceitos, promocoes, promosCliente, statusPagamento) {
+  function registrarConclusao(barbeiroId, promocoes, promosCliente, statusPagamento) {
     const id = normId(barbeiroId);
     const filaCompleta = lerFila();
-    const idx = filaCompleta.findIndex((i) => idsAceitos.has(normId(i.barbeiroId)));
+    const idx = filaCompleta.findIndex((i) => normId(i.barbeiroId) === id);
     if (idx === -1) return;
 
     const lista = [...filaCompleta];
@@ -461,7 +439,7 @@
 
     const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(id, removido.nome, removido.cpf);
 
-    const hist = limparHistoricoMesesAnteriores();
+    const hist = lerJson(CHAVE_HISTORICO, []);
     hist.unshift({
       id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       barbeiroId: id,
@@ -480,7 +458,7 @@
     mostrarToast(`Atendimento de ${removido.nome} concluído!`);
   }
 
-  function abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, clienteAtual, promocoes, promosCliente) {
+  function abrirModalFinalizarAtendimento(barbeiroId, clienteAtual, promocoes, promosCliente) {
     if (!clienteAtual) return;
     let backdrop = document.getElementById('modalFinalizarCorteBarb');
     if (!backdrop) {
@@ -541,7 +519,7 @@
       btn.addEventListener('click', () => {
         const st = btn.dataset.finStatus || 'pendente';
         fechar();
-        registrarConclusao(barbeiroId, idsAceitos, promocoes, promosCliente, st);
+        registrarConclusao(barbeiroId, promocoes, promosCliente, st);
       });
     });
   }
@@ -713,6 +691,11 @@
     const doBarbeiro = historico.filter((h) => normId(h.barbeiroId) === id);
     const qtdPlanos = window.NaReguaFinanceiro?.obterClientesPlanos?.(id)?.length || 0;
 
+    const histFiltrado = doBarbeiro.filter((h) => {
+      if (filtroPgtoHist === 'todos') return true;
+      return statusPagamentoEfetivo(h, aberta) === filtroPgtoHist;
+    });
+
     const abasHtml = `
       <div class="subabas-barra">
         <button type="button" class="subaba-btn ${subabaRel === 'resumo' ? 'ativa' : ''}" data-rel-aba="resumo">Resumo</button>
@@ -727,31 +710,12 @@
     }
 
     if (subabaRel === 'historico') {
-      const agoraMs = Date.now();
-      const limite7d = agoraMs - 7 * MS_DIA;
-
-      const histPeriodo = doBarbeiro.filter((h) => {
-        const ts = Number(h.concluidoEm || 0);
-        if (!ts) return false;
-        if (periodoHist === 'semanal') return ts >= limite7d;
-        return true; // 'mensal' já está filtrado para o mês atual
-      });
-
-      const histFiltrado = histPeriodo.filter((h) => {
-        if (filtroPgtoHist === 'todos') return true;
-        return statusPagamentoEfetivo(h, aberta) === filtroPgtoHist;
-      });
-
       return {
         html: `${abasHtml}
           <article class="cartao-corpo">
             <h2>Histórico de atendimentos</h2>
-            <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago. Reinicia automaticamente todo mês.</p>
+            <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago.</p>
             <div class="subfiltros-barra" style="margin-top:10px;">
-              <button type="button" class="subfiltro-chip ${periodoHist === 'semanal' ? 'ativo' : ''}" data-rel-hist-per="semanal">Semanal</button>
-              <button type="button" class="subfiltro-chip ${periodoHist === 'mensal' ? 'ativo' : ''}" data-rel-hist-per="mensal">Mensal</button>
-            </div>
-            <div class="subfiltros-barra" style="margin-top:8px;">
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'todos' ? 'ativo' : ''}" data-rel-filtro="todos">Todos</button>
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pago' ? 'ativo' : ''}" data-rel-filtro="pago">Pago</button>
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pendente' ? 'ativo' : ''}" data-rel-filtro="pendente">Pendente</button>
@@ -1043,16 +1007,9 @@
     const cfgApp = window.NaReguaCorpo?.obterConfigApp?.() || {};
     const plano = obterInfoPlanoBarbeiro(barbeiroId);
 
-    // Aceita barbeiroId, id, usuario e nome da barbearia para nunca perder cliente na fila
-    const idsAceitos = new Set(
-      [sessao.barbeiroId, sessao.id, sessao.usuario, sessao.barbearia]
-        .filter(Boolean)
-        .map((v) => normId(v))
-    );
-
     const filaCompleta = lerFila();
-    const filaBarbeiro = filaCompleta.filter((i) => idsAceitos.has(normId(i.barbeiroId)));
-    const historico = limparHistoricoMesesAnteriores();
+    const filaBarbeiro = filaCompleta.filter((i) => normId(i.barbeiroId) === barbeiroId);
+    const historico = lerJson(CHAVE_HISTORICO, []);
     const promocoes = obterPromocoesBarbeiro(barbeiroId);
     const promosCliente = obterPromocoesClientes(barbeiroId);
     const servicosCortes = obterServicosCortes(barbeiroId);
@@ -1070,12 +1027,6 @@
       sec.querySelectorAll('[data-rel-per]').forEach((btn) => {
         btn.addEventListener('click', () => {
           periodoRel = btn.dataset.relPer || 'hoje';
-          renderizarBarbeiro();
-        });
-      });
-      sec.querySelectorAll('[data-rel-hist-per]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          periodoHist = btn.dataset.relHistPer || 'mensal';
           renderizarBarbeiro();
         });
       });
@@ -1514,14 +1465,14 @@
     });
 
     document.getElementById('btnConcluirBarb')?.addEventListener('click', () => {
-      abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, atual, promocoes, promosCliente);
+      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
     });
 
     document.getElementById('btnPularBarb')?.addEventListener('click', () => {
       if (!bloquearCliqueDuplo()) return;
       const lista = lerFila();
       const idxs = lista
-        .map((i, k) => (idsAceitos.has(normId(i.barbeiroId)) ? k : -1))
+        .map((i, k) => (normId(i.barbeiroId) === barbeiroId ? k : -1))
         .filter((k) => k !== -1);
       if (idxs.length < 2) return;
       const [item] = lista.splice(idxs[0], 1);
@@ -1532,7 +1483,7 @@
     });
 
     document.getElementById('btnChamarTopo')?.addEventListener('click', () => {
-      abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, atual, promocoes, promosCliente);
+      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
     });
 
     sec.querySelectorAll('[data-editar]').forEach((btn) => {
@@ -1567,11 +1518,6 @@
   document.addEventListener('naregua:sessao-alterada', renderizarBarbeiro);
   document.addEventListener(EVENTO_FILA, renderizarBarbeiro);
   document.addEventListener('naregua:estado-alterado', renderizarBarbeiro);
-  window.addEventListener('storage', (ev) => {
-    if (ev.key === CHAVE_FILA || ev.key === CHAVE_PAUSA_BARB || ev.key === CHAVE_HISTORICO) {
-      renderizarBarbeiro();
-    }
-  });
 
   window.NaReguaBarbeiro = {
     renderizar: renderizarBarbeiro,

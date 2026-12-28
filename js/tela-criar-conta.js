@@ -1,16 +1,6 @@
 (function () {
   const PIX_API_URL = 'https://na-regua-pix-api-v1.vercel.app/api/criar-pix';
-  const PIX_STATUS_URL = 'https://na-regua-pix-api-v1.vercel.app/api/status-pix';
   const VALOR_PLANO_BARBEIRO = 25.90;
-
-  let timerVerificacaoPix = null;
-
-  function pararVerificacaoPix() {
-    if (timerVerificacaoPix) {
-      clearInterval(timerVerificacaoPix);
-      timerVerificacaoPix = null;
-    }
-  }
 
   function injetarEstilosFix() {
     if (document.getElementById('nr-fix-criar-conta')) return;
@@ -151,20 +141,7 @@
     return dados;
   }
 
-  async function consultarStatusPix(paymentId) {
-    if (!paymentId) return null;
-    try {
-      const resp = await fetch(`${PIX_STATUS_URL}?id=${encodeURIComponent(paymentId)}`);
-      if (!resp.ok) return null;
-      return await resp.json();
-    } catch (_) {
-      return null;
-    }
-  }
-
   function abrirModalPixCadastroBarbeiro({ nome, usuario, barbearia, zap, email, indicacao }) {
-    pararVerificacaoPix();
-
     let backdrop = document.getElementById('modalPixCadastroBarbeiro');
     if (!backdrop) {
       backdrop = document.createElement('div');
@@ -187,10 +164,7 @@
     `;
 
     backdrop.classList.remove('oculto');
-    const fechar = () => {
-      pararVerificacaoPix();
-      backdrop.classList.add('oculto');
-    };
+    const fechar = () => backdrop.classList.add('oculto');
     backdrop.querySelector('#btnFecharPixCadX')?.addEventListener('click', fechar);
     backdrop.addEventListener('click', (ev) => {
       if (ev.target === backdrop) fechar();
@@ -201,7 +175,6 @@
         const area = backdrop.querySelector('#conteudoPixCad');
         if (!area) return;
 
-        const paymentId = dados.id || '';
         const imgHtml = dados.qr_code_base64
           ? `<img src="data:image/png;base64,${dados.qr_code_base64}" alt="QR Code PIX Mercado Pago" style="width:210px;height:210px;border-radius:12px;background:#fff;padding:8px;margin:8px auto;display:block;" />`
           : '';
@@ -210,67 +183,19 @@
           <p style="margin:0 0 4px;font-size:0.9rem;opacity:0.9;">Barbearia: <strong>${barbearia}</strong></p>
           ${indicacao ? `<p style="margin:0 0 6px;font-size:0.82rem;color:#facc15;">Indicado por: <strong>${indicacao}</strong></p>` : ''}
           <strong style="font-size:1.35rem;color:#4ade80;display:block;margin-bottom:6px;">${formatarMoeda(VALOR_PLANO_BARBEIRO)}</strong>
-          <small style="display:block;margin-bottom:8px;opacity:0.85;">
-            Pagou agora? Os <strong>30 dias</strong> ativam na hora.<br/>
-            Se preferir não pagar agora, sua conta fica como <strong>Cliente</strong> até a aprovação do admin.
-          </small>
+          <small style="display:block;margin-bottom:8px;opacity:0.8;">Pague com PIX para liberar 30 dias — não precisa enviar comprovante.</small>
           ${imgHtml}
-          <div id="statusVerificacaoPixCad" style="margin:8px 0;font-size:0.84rem;color:#facc15;">
-            ⏳ Aguardando confirmação do pagamento...
-          </div>
-          <label class="auth-campo" style="text-align:left;margin-top:8px;">
+          <label class="auth-campo" style="text-align:left;margin-top:10px;">
             <span>PIX Copia e Cola</span>
             <textarea id="textareaPixCad" readonly rows="3" style="width:100%;font-size:0.78rem;resize:none;padding:8px;border-radius:8px;border:1px solid var(--borda-suave);background:rgba(0,0,0,0.2);color:inherit;">${dados.qr_code || ''}</textarea>
           </label>
           <div class="conta-acoes-stack" style="margin-top:10px;">
             <button type="button" id="btnCopiarPixCad" class="auth-submit">Copiar código PIX</button>
-            <button type="button" id="btnVerificarPixAgora" class="auth-aba">Já paguei, verificar agora</button>
-            <button type="button" id="btnFecharPixCadBtn" class="auth-aba">Pagar depois (continuar como Cliente)</button>
+            <button type="button" id="btnFecharPixCadBtn" class="auth-aba">Fechar</button>
           </div>
-          <small style="display:block;margin-top:8px;opacity:0.72;">ID do pagamento: ${paymentId || '—'}</small>
+          <small style="display:block;margin-top:8px;opacity:0.72;">ID do pagamento: ${dados.id || '—'}</small>
         `;
 
-        const statusEl = area.querySelector('#statusVerificacaoPixCad');
-
-        const ativarContaAposPagamento = () => {
-          pararVerificacaoPix();
-          window.NaReguaAprovacoes?.aprovarPorUsuario?.(usuario || email, 'mercadopago');
-          area.innerHTML = `
-            <div style="padding:18px 8px;">
-              <div style="font-size:2.4rem;margin-bottom:8px;">✅</div>
-              <h3 style="color:#4ade80;margin:0 0 8px;">Pagamento confirmado!</h3>
-              <p style="margin:0 0 14px;font-size:0.9rem;opacity:0.9;">
-                Sua conta de <strong>barbeiro (${barbearia})</strong> foi ativada automaticamente por <strong>30 dias</strong>.
-              </p>
-              <button type="button" id="btnIrParaPainelBarb" class="auth-submit">Acessar meu painel</button>
-            </div>
-          `;
-          area.querySelector('#btnIrParaPainelBarb')?.addEventListener('click', () => {
-            fechar();
-            window.NaReguaBarbeiro?.renderizar?.();
-          });
-        };
-
-        const checarAgora = async (manual = false) => {
-          if (!paymentId) return;
-          if (manual && statusEl) {
-            statusEl.textContent = '🔄 Verificando pagamento no Mercado Pago...';
-            statusEl.style.color = '#facc15';
-          }
-          const st = await consultarStatusPix(paymentId);
-          if (st && (st.status === 'approved' || st.aprovado === true)) {
-            ativarContaAposPagamento();
-          } else if (manual && statusEl) {
-            statusEl.textContent = '⏳ Pagamento ainda não confirmado. Tente novamente em instantes.';
-            statusEl.style.color = '#facc15';
-          }
-        };
-
-        if (paymentId) {
-          timerVerificacaoPix = setInterval(() => checarAgora(false), 4000);
-        }
-
-        area.querySelector('#btnVerificarPixAgora')?.addEventListener('click', () => checarAgora(true));
         area.querySelector('#btnFecharPixCadBtn')?.addEventListener('click', fechar);
         area.querySelector('#btnCopiarPixCad')?.addEventListener('click', async () => {
           const btn = area.querySelector('#btnCopiarPixCad');
@@ -293,7 +218,6 @@
         if (!area) return;
         area.innerHTML = `
           <p style="color:#f87171;margin:8px 0 12px;">${erro.message || 'Erro ao gerar PIX.'}</p>
-          <p style="font-size:0.84rem;opacity:0.85;margin-bottom:12px;">Sua solicitação foi enviada e sua conta ficará como <strong>Cliente</strong> até a aprovação do admin.</p>
           <button type="button" id="btnFecharPixCadErro" class="auth-aba">Fechar</button>
         `;
         area.querySelector('#btnFecharPixCadErro')?.addEventListener('click', fechar);
@@ -340,7 +264,7 @@
       avisoPlano.className = 'oculto-ux';
       avisoPlano.innerHTML = `
         <strong style="color:#4ade80;display:block;font-size:0.95rem;">Plano Barbeiro · ${formatarMoeda(VALOR_PLANO_BARBEIRO)} / 30 dias</strong>
-        <small style="opacity:0.88;display:block;margin-top:2px;">Pagou via PIX na hora? Ativa automaticamente. Se não pagar, a conta fica como Cliente até a aprovação do admin.</small>
+        <small style="opacity:0.88;display:block;margin-top:2px;">Pagamento automático via PIX (Mercado Pago). Não precisa enviar comprovante.</small>
       `;
       subabas.insertAdjacentElement('afterend', avisoPlano);
     } else if (avisoPlano.previousElementSibling !== subabas) {
@@ -431,7 +355,7 @@
 
       if (btnSubmit) {
         btnSubmit.textContent = modoBarbeiro
-          ? `Pagar ${formatarMoeda(VALOR_PLANO_BARBEIRO)} via PIX e Solicitar Conta`
+          ? `Pagar ${formatarMoeda(VALOR_PLANO_BARBEIRO)} via PIX e Criar Conta`
           : textoOriginalBtn;
       }
     }
@@ -466,7 +390,6 @@
             usuario,
             barbearia,
             telefone: zap,
-            indicacao,
             comprovante: indicacao
               ? `Mercado Pago PIX · Indicado por: ${indicacao}`
               : 'Mercado Pago PIX (Automático)'

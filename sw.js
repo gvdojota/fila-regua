@@ -1,4 +1,4 @@
-const CACHE_NAME = 'naregua-v12';
+const CACHE_NAME = 'naregua-v11';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -15,24 +15,17 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
-});
-
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch (_) {
-    data = { body: event.data ? event.data.text() : '' };
+    data = { mensagem: event.data ? event.data.text() : '' };
   }
 
-  const titulo = data.title || data.titulo || 'Na Régua';
-  const corpo = data.body || data.mensagem || 'Nova atualização na barbearia!';
+  const titulo = data.titulo || 'Na Régua';
   const opcoes = {
-    body: corpo,
+    body: data.mensagem || 'Nova atualização na barbearia!',
     icon: './img/logo.jpeg',
     badge: './img/logo.jpeg',
     vibrate: [250, 120, 250, 120, 350],

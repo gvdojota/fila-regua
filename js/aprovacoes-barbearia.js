@@ -145,7 +145,7 @@
     return { ok: true, solicitacao: nova };
   }
 
-  function aprovarSolicitacao(solicitacaoId, origem = 'admin') {
+  function aprovarSolicitacao(solicitacaoId) {
     const lista = lerSolicitacoes();
     const idx = lista.findIndex((s) => s.id === solicitacaoId);
     if (idx === -1) return false;
@@ -157,7 +157,6 @@
     lista[idx] = {
       ...item,
       status: 'aprovada',
-      aprovadoPor: origem,
       aprovadoEm: agora,
       expiraEm
     };
@@ -168,7 +167,6 @@
       usuario: item.usuario,
       barbearia: item.barbearia,
       nome: item.nome,
-      aprovadoPor: origem,
       aprovadoEm: agora,
       expiraEm
     };
@@ -193,7 +191,6 @@
             barbeiroId: barbId,
             barbearia: item.barbearia || c.barbearia || c.nome,
             suspensa: false,
-            aprovada: true,
             aprovadaEm: agora,
             expiraEm
           };
@@ -204,32 +201,6 @@
 
       if (alterou && window.NaReguaCorpo?.salvarContas) {
         window.NaReguaCorpo.salvarContas(atualizadas);
-      }
-
-      // Atualiza sessão ativa se for a mesma conta logada no momento
-      const sessaoAtual = window.NaReguaCorpo?.obterSessao?.();
-      if (
-        sessaoAtual &&
-        (normalizar(sessaoAtual.usuario) === normalizar(item.usuario) ||
-          normalizar(sessaoAtual.email) === normalizar(item.usuario))
-      ) {
-        const novaSessao = {
-          ...sessaoAtual,
-          perfil: 'barbeiro',
-          barbeiroId: contaAprovada?.barbeiroId || normalizar(item.usuario),
-          barbearia: item.barbearia || sessaoAtual.barbearia || sessaoAtual.nome,
-          suspensa: false,
-          aprovada: true,
-          expiraEm
-        };
-        if (window.NaReguaCorpo?.salvarSessao) {
-          window.NaReguaCorpo.salvarSessao(novaSessao);
-        } else {
-          try {
-            localStorage.setItem('naregua_sessao_v2', JSON.stringify(novaSessao));
-          } catch (_) {}
-        }
-        document.dispatchEvent(new CustomEvent('naregua:sessao-alterada', { detail: { sessao: novaSessao } }));
       }
 
       const uid = contaAprovada?.firebaseUid || contaAprovada?.id;
@@ -244,8 +215,6 @@
               perfil: 'barbeiro',
               barbeiroId: contaAprovada.barbeiroId || normalizar(item.usuario),
               barbearia: contaAprovada.barbearia || item.barbearia || '',
-              aprovada: true,
-              suspensa: false,
               expiraEm
             },
             { merge: true }
@@ -255,17 +224,6 @@
     } catch (_) {}
 
     return true;
-  }
-
-  function aprovarPorUsuario(usuarioOuEmail, origem = 'mercadopago') {
-    const alvo = normalizar(usuarioOuEmail).replace(/^@+/, '');
-    if (!alvo) return false;
-    const lista = lerSolicitacoes();
-    const sol = lista.find(
-      (s) => normalizar(s.usuario).replace(/^@+/, '') === alvo
-    );
-    if (!sol) return false;
-    return aprovarSolicitacao(sol.id, origem);
   }
 
   function recusarSolicitacao(solicitacaoId) {
@@ -318,7 +276,6 @@
                   <li class="painel-item">
                     <strong>${escapar(s.barbearia)}</strong>
                     <span>@${escapar(s.usuario)} · ${escapar(s.nome)} · ${formatarData(s.criadoEm)}</span>
-                    <span style="font-size:0.78rem;opacity:0.8;">Conta criada como Cliente até pagar ou aprovar.</span>
                     ${ind ? `<span style="color:#facc15;font-weight:700;">🎁 Indicado por: ${escapar(ind)}</span>` : ''}
                     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
                       <button type="button" class="btn-acao-sm btn-editar" data-aprovar-id="${escapar(s.id)}">Aprovar 30 dias</button>
@@ -379,11 +336,10 @@
               .slice(0, 10)
               .map((s) => {
                 const ind = extrairIndicacao(s);
-                const origemTxt = s.aprovadoPor === 'mercadopago' ? ' · Pago via PIX' : '';
                 return `
                 <li class="painel-item">
                   <strong>${escapar(s.barbearia)} (@${escapar(s.usuario)})</strong>
-                  <span>Vence em: ${formatarData(s.expiraEm)}${origemTxt}${ind ? ` · Indicado por: ${escapar(ind)}` : ''}</span>
+                  <span>Vence em: ${formatarData(s.expiraEm)}${ind ? ` · Indicado por: ${escapar(ind)}` : ''}</span>
                 </li>
               `;
               })
@@ -397,7 +353,7 @@
 
     container.querySelectorAll('[data-aprovar-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        aprovarSolicitacao(btn.getAttribute('data-aprovar-id'), 'admin');
+        aprovarSolicitacao(btn.getAttribute('data-aprovar-id'));
         renderizarPainelAdmin(container);
       });
     });
@@ -417,7 +373,6 @@
     contarIndicacoes,
     registrarSolicitacao,
     aprovarSolicitacao,
-    aprovarPorUsuario,
     recusarSolicitacao,
     estaAprovadoEAtivo,
     renderizarPainelAdmin
