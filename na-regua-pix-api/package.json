@@ -2,5 +2,8 @@
   "name": "na-regua-pix-api",
   "version": "1.0.0",
   "type": "module",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "web-push": "^4.0.0"
+  }
 }
