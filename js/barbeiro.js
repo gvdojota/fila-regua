@@ -440,10 +440,10 @@
     return { label: 'Pendente', bg: 'rgba(250, 204, 21, 0.16)', color: '#facc15', border: 'rgba(250, 204, 21, 0.45)' };
   }
 
-  function registrarConclusao(barbeiroId, promocoes, promosCliente, statusPagamento) {
+  function registrarConclusao(barbeiroId, idsAceitos, promocoes, promosCliente, statusPagamento) {
     const id = normId(barbeiroId);
     const filaCompleta = lerFila();
-    const idx = filaCompleta.findIndex((i) => normId(i.barbeiroId) === id);
+    const idx = filaCompleta.findIndex((i) => idsAceitos.has(normId(i.barbeiroId)));
     if (idx === -1) return;
 
     const lista = [...filaCompleta];
@@ -480,7 +480,7 @@
     mostrarToast(`Atendimento de ${removido.nome} concluído!`);
   }
 
-  function abrirModalFinalizarAtendimento(barbeiroId, clienteAtual, promocoes, promosCliente) {
+  function abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, clienteAtual, promocoes, promosCliente) {
     if (!clienteAtual) return;
     let backdrop = document.getElementById('modalFinalizarCorteBarb');
     if (!backdrop) {
@@ -541,7 +541,7 @@
       btn.addEventListener('click', () => {
         const st = btn.dataset.finStatus || 'pendente';
         fechar();
-        registrarConclusao(barbeiroId, promocoes, promosCliente, st);
+        registrarConclusao(barbeiroId, idsAceitos, promocoes, promosCliente, st);
       });
     });
   }
@@ -1043,8 +1043,15 @@
     const cfgApp = window.NaReguaCorpo?.obterConfigApp?.() || {};
     const plano = obterInfoPlanoBarbeiro(barbeiroId);
 
+    // Aceita barbeiroId, id, usuario e nome da barbearia para nunca perder cliente na fila
+    const idsAceitos = new Set(
+      [sessao.barbeiroId, sessao.id, sessao.usuario, sessao.barbearia]
+        .filter(Boolean)
+        .map((v) => normId(v))
+    );
+
     const filaCompleta = lerFila();
-    const filaBarbeiro = filaCompleta.filter((i) => normId(i.barbeiroId) === barbeiroId);
+    const filaBarbeiro = filaCompleta.filter((i) => idsAceitos.has(normId(i.barbeiroId)));
     const historico = limparHistoricoMesesAnteriores();
     const promocoes = obterPromocoesBarbeiro(barbeiroId);
     const promosCliente = obterPromocoesClientes(barbeiroId);
@@ -1507,14 +1514,14 @@
     });
 
     document.getElementById('btnConcluirBarb')?.addEventListener('click', () => {
-      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
+      abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, atual, promocoes, promosCliente);
     });
 
     document.getElementById('btnPularBarb')?.addEventListener('click', () => {
       if (!bloquearCliqueDuplo()) return;
       const lista = lerFila();
       const idxs = lista
-        .map((i, k) => (normId(i.barbeiroId) === barbeiroId ? k : -1))
+        .map((i, k) => (idsAceitos.has(normId(i.barbeiroId)) ? k : -1))
         .filter((k) => k !== -1);
       if (idxs.length < 2) return;
       const [item] = lista.splice(idxs[0], 1);
@@ -1525,7 +1532,7 @@
     });
 
     document.getElementById('btnChamarTopo')?.addEventListener('click', () => {
-      abrirModalFinalizarAtendimento(barbeiroId, atual, promocoes, promosCliente);
+      abrirModalFinalizarAtendimento(barbeiroId, idsAceitos, atual, promocoes, promosCliente);
     });
 
     sec.querySelectorAll('[data-editar]').forEach((btn) => {
@@ -1560,6 +1567,11 @@
   document.addEventListener('naregua:sessao-alterada', renderizarBarbeiro);
   document.addEventListener(EVENTO_FILA, renderizarBarbeiro);
   document.addEventListener('naregua:estado-alterado', renderizarBarbeiro);
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === CHAVE_FILA || ev.key === CHAVE_PAUSA_BARB || ev.key === CHAVE_HISTORICO) {
+      renderizarBarbeiro();
+    }
+  });
 
   window.NaReguaBarbeiro = {
     renderizar: renderizarBarbeiro,
