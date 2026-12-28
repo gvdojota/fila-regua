@@ -35,6 +35,7 @@
   let formNovoCorteAberto = false;
   let indiceEditandoCorte = null;
   let filtroPgtoHist = 'todos';
+  let periodoHist = 'mensal';
   let travaAcao = false;
 
   function lerJson(chave, fallback) {
@@ -57,6 +58,27 @@
     try {
       localStorage.setItem(chave, JSON.stringify(valor));
     } catch (_) {}
+  }
+
+  function chaveMesAtual() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function limparHistoricoMesesAnteriores() {
+    const mesAtual = chaveMesAtual();
+    const lista = lerJson(CHAVE_HISTORICO, []);
+    if (!Array.isArray(lista)) return [];
+    const doMes = lista.filter((h) => {
+      if (!h || !h.concluidoEm) return false;
+      const d = new Date(Number(h.concluidoEm));
+      const mesItem = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      return mesItem === mesAtual;
+    });
+    if (doMes.length !== lista.length) {
+      salvarJson(CHAVE_HISTORICO, doMes);
+    }
+    return doMes;
   }
 
   function normId(v) {
@@ -439,7 +461,7 @@
 
     const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(id, removido.nome, removido.cpf);
 
-    const hist = lerJson(CHAVE_HISTORICO, []);
+    const hist = limparHistoricoMesesAnteriores();
     hist.unshift({
       id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       barbeiroId: id,
@@ -691,11 +713,6 @@
     const doBarbeiro = historico.filter((h) => normId(h.barbeiroId) === id);
     const qtdPlanos = window.NaReguaFinanceiro?.obterClientesPlanos?.(id)?.length || 0;
 
-    const histFiltrado = doBarbeiro.filter((h) => {
-      if (filtroPgtoHist === 'todos') return true;
-      return statusPagamentoEfetivo(h, aberta) === filtroPgtoHist;
-    });
-
     const abasHtml = `
       <div class="subabas-barra">
         <button type="button" class="subaba-btn ${subabaRel === 'resumo' ? 'ativa' : ''}" data-rel-aba="resumo">Resumo</button>
@@ -710,12 +727,31 @@
     }
 
     if (subabaRel === 'historico') {
+      const agoraMs = Date.now();
+      const limite7d = agoraMs - 7 * MS_DIA;
+
+      const histPeriodo = doBarbeiro.filter((h) => {
+        const ts = Number(h.concluidoEm || 0);
+        if (!ts) return false;
+        if (periodoHist === 'semanal') return ts >= limite7d;
+        return true; // 'mensal' já está filtrado para o mês atual
+      });
+
+      const histFiltrado = histPeriodo.filter((h) => {
+        if (filtroPgtoHist === 'todos') return true;
+        return statusPagamentoEfetivo(h, aberta) === filtroPgtoHist;
+      });
+
       return {
         html: `${abasHtml}
           <article class="cartao-corpo">
             <h2>Histórico de atendimentos</h2>
-            <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago.</p>
+            <p>Verde: Pago · Amarelo: Pendente · Vermelho: Não pago. Reinicia automaticamente todo mês.</p>
             <div class="subfiltros-barra" style="margin-top:10px;">
+              <button type="button" class="subfiltro-chip ${periodoHist === 'semanal' ? 'ativo' : ''}" data-rel-hist-per="semanal">Semanal</button>
+              <button type="button" class="subfiltro-chip ${periodoHist === 'mensal' ? 'ativo' : ''}" data-rel-hist-per="mensal">Mensal</button>
+            </div>
+            <div class="subfiltros-barra" style="margin-top:8px;">
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'todos' ? 'ativo' : ''}" data-rel-filtro="todos">Todos</button>
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pago' ? 'ativo' : ''}" data-rel-filtro="pago">Pago</button>
               <button type="button" class="subfiltro-chip ${filtroPgtoHist === 'pendente' ? 'ativo' : ''}" data-rel-filtro="pendente">Pendente</button>
@@ -1009,7 +1045,7 @@
 
     const filaCompleta = lerFila();
     const filaBarbeiro = filaCompleta.filter((i) => normId(i.barbeiroId) === barbeiroId);
-    const historico = lerJson(CHAVE_HISTORICO, []);
+    const historico = limparHistoricoMesesAnteriores();
     const promocoes = obterPromocoesBarbeiro(barbeiroId);
     const promosCliente = obterPromocoesClientes(barbeiroId);
     const servicosCortes = obterServicosCortes(barbeiroId);
@@ -1027,6 +1063,12 @@
       sec.querySelectorAll('[data-rel-per]').forEach((btn) => {
         btn.addEventListener('click', () => {
           periodoRel = btn.dataset.relPer || 'hoje';
+          renderizarBarbeiro();
+        });
+      });
+      sec.querySelectorAll('[data-rel-hist-per]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          periodoHist = btn.dataset.relHistPer || 'mensal';
           renderizarBarbeiro();
         });
       });
