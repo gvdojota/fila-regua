@@ -294,7 +294,12 @@
     if (!sessao?.nome || !window.NaReguaFinanceiro?.obterResumoCliente) return '';
     window.NaReguaFinanceiro?.verificarAlertasVencimento?.(barbeiroObj.id, aberta);
 
-    const resumo = window.NaReguaFinanceiro.obterResumoCliente(barbeiroObj.id, sessao.nome, aberta);
+    const resumo = window.NaReguaFinanceiro.obterResumoCliente(
+      barbeiroObj.id,
+      sessao.nome,
+      aberta,
+      sessao.cpf || ''
+    );
     if (!resumo) return '';
 
     const txtDias =
@@ -310,7 +315,7 @@
     return `
       <article class="cartao-corpo" style="border:1px solid ${corBorda};">
         <div class="cliente-topo-info">
-          <h2 style="margin:0;">Minha Conta · <span style="text-transform:capitalize;">${resumo.tipo}</span></h2>
+          <h2 style="margin:0;">⭐ Clube Mensalista</h2>
           ${
             resumo.emAlerta5Dias
               ? `<span style="padding:3px 9px;border-radius:999px;font-size:0.74rem;font-weight:800;background:rgba(239,68,68,0.2);color:#f87171;">⏰ ${txtDias}</span>`
@@ -560,7 +565,7 @@
       if (valorPlano <= 0) return;
       abrirModalPixMercadoPago({
         valor: valorPlano,
-        descricao: `Acerto de conta · ${barbeiroObj.nome}`,
+        descricao: `Acerto Clube Mensalista · ${barbeiroObj.nome}`,
         email: sessao?.email || 'cliente@naregua.app',
         referencia: `plano-${barbeiroObj.id}-${sessao?.id || Date.now()}`
       });
@@ -666,6 +671,7 @@
         clienteId: sessao.id,
         nome: sessao.nome,
         usuario: sessao.usuario,
+        cpf: sessao.cpf || '',
         barbeiroId: barbeiroObj.id,
         barbeiroNome: barbeiroObj.nome,
         cadeiraId,
@@ -800,6 +806,11 @@
                     const horaInicio = formatarHoraEm(inicioMin);
                     acumuladoMin += duracao;
                     const souEu = ehMeuRegistro(item);
+                    const planoItem = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(
+                      barbeiroObj.id,
+                      item.nome,
+                      item.cpf
+                    );
 
                     return `
                       <div class="nr-fila-row ${souEu ? 'sou-eu' : ''}">
@@ -808,6 +819,7 @@
                           <div class="nr-fila-nome">
                             <span>#${i + 2} · ${item.nome}</span>
                             ${souEu ? '<span class="nr-badge-voce">Você</span>' : ''}
+                            ${planoItem ? '<span class="subfiltro-chip" style="padding:1px 6px;font-size:0.65rem;background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.45);">⭐ Mensalista</span>' : ''}
                           </div>
                           <div class="nr-fila-sub">${item.cadeiraNome ? `${item.cadeiraNome} · ` : ''}${item.servicoNome || 'Corte'} · ~${duracao} min</div>
                         </div>

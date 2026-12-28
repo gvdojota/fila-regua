@@ -4,16 +4,6 @@
   const CHAVE_ALERTAS_ENVIADOS = 'naregua_alertas_plano_enviados_v1';
   const MS_DIA = 24 * 60 * 60 * 1000;
 
-  const DIAS_SEMANA = [
-    { valor: 0, nome: 'Domingo' },
-    { valor: 1, nome: 'Segunda' },
-    { valor: 2, nome: 'Terça' },
-    { valor: 3, nome: 'Quarta' },
-    { valor: 4, nome: 'Quinta' },
-    { valor: 5, nome: 'Sexta' },
-    { valor: 6, nome: 'Sábado' }
-  ];
-
   let formNovoAberto = false;
   let filtroTipo = 'todos';
   let clienteExpandidoId = null;
@@ -48,6 +38,24 @@
     return String(v || '').trim().toLowerCase();
   }
 
+  function limparCpf(v) {
+    return String(v || '').replace(/\D/g, '').slice(0, 11);
+  }
+
+  function formatarCpfInput(v) {
+    const d = limparCpf(v);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+    if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9, 11)}`;
+  }
+
+  function mascararCpf(v) {
+    const d = limparCpf(v);
+    if (d.length !== 11) return 'CPF não informado';
+    return `***.***.***-${d.slice(9, 11)}`;
+  }
+
   function escaparHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -77,7 +85,14 @@
     el.textContent = msg;
     el.classList.add('visivel');
     clearTimeout(el._timer);
-    el._timer = setTimeout(() => el.classList.remove('visivel'), 2200);
+    el._timer = setTimeout(() => el.classList.remove('visivel'), 2400);
+  }
+
+  function buscarContaPorCpf(cpf) {
+    const d = limparCpf(cpf);
+    if (d.length !== 11) return null;
+    const contas = window.NaReguaCorpo?.lerContas?.() || [];
+    return contas.find((c) => c && limparCpf(c.cpf) === d) || null;
   }
 
   function gerarLinkCobrancaWpp(plano, barbeiroId) {
@@ -86,7 +101,7 @@
     const fone = digitos.startsWith('55') ? digitos : `55${digitos}`;
     const pix = window.NaReguaPix?.obterPix?.(barbeiroId);
     const chaveTxt = pix?.chave ? `\nPIX (${pix.recebedor}): ${pix.chave}` : '';
-    const msg = `Fala ${plano.nome}! Passando para lembrar do seu acerto (${plano.tipo}) na barbearia.\nSaldo em aberto: ${formatarMoeda(plano.totalPendente)} (${plano.pendentes.length} corte(s)).${chaveTxt}`;
+    const msg = `Fala ${plano.nome}! Passando para lembrar do seu acerto do Clube Mensalista na barbearia.\nSaldo em aberto: ${formatarMoeda(plano.totalPendente)} (${plano.pendentes.length} corte(s)).${chaveTxt}`;
     return `https://wa.me/${fone}?text=${encodeURIComponent(msg)}`;
   }
 
@@ -116,11 +131,19 @@
     document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
   }
 
-  function buscarPlanoPorCliente(barbeiroId, nomeCliente) {
+  function buscarPlanoPorCliente(barbeiroId, nomeCliente, cpfCliente = '') {
+    const planos = obterClientesPlanos(barbeiroId);
+    const cpfLimpo = limparCpf(cpfCliente);
+
+    if (cpfLimpo.length === 11) {
+      const porCpf = planos.find((p) => limparCpf(p.cpf) === cpfLimpo);
+      if (porCpf) return porCpf;
+      return null;
+    }
+
     const alvo = normNome(nomeCliente);
     if (!alvo) return null;
-    const planos = obterClientesPlanos(barbeiroId);
-    return planos.find((p) => normNome(p.nome) === alvo) || null;
+    return planos.find((p) => !limparCpf(p.cpf) && normNome(p.nome) === alvo) || null;
   }
 
   function statusEfetivo(item, aberta) {
@@ -137,18 +160,6 @@
   function calcularProximoVencimento(plano) {
     const hoje = new Date();
     const baseHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-
-    if (plano.tipo === 'semanal') {
-      const diaAlvo = Number.isInteger(Number(plano.diaSemana)) ? Number(plano.diaSemana) : 5;
-      let diff = (diaAlvo - baseHoje.getDay() + 7) % 7;
-      const prox = new Date(baseHoje.getTime() + diff * MS_DIA);
-      const nomeDia = DIAS_SEMANA.find((d) => d.valor === diaAlvo)?.nome || 'Sexta';
-      return {
-        data: prox,
-        diasRestantes: diff,
-        label: `Toda ${nomeDia} (${prox.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`
-      };
-    }
 
     const diaMes = Math.min(31, Math.max(1, Number(plano.diaVencimento || 5)));
     const ultimoDiaMesAtual = new Date(baseHoje.getFullYear(), baseHoje.getMonth() + 1, 0).getDate();
@@ -167,13 +178,22 @@
     };
   }
 
-  function obterResumoCliente(barbeiroId, nomeCliente, aberta = true) {
+  function cortePertenceAoPlano(h, plano) {
+    const cpfPlano = limparCpf(plano.cpf);
+    const cpfHist = limparCpf(h.clienteCpf || h.cpf);
+    if (cpfPlano.length === 11 && cpfHist.length === 11) {
+      return cpfPlano === cpfHist;
+    }
+    return normNome(h.clienteNome) === normNome(plano.nome);
+  }
+
+  function obterResumoCliente(barbeiroId, nomeCliente, aberta = true, cpfCliente = '') {
     const id = normId(barbeiroId);
-    const plano = buscarPlanoPorCliente(id, nomeCliente);
+    const plano = buscarPlanoPorCliente(id, nomeCliente, cpfCliente);
     if (!plano) return null;
 
     const historico = obterHistorico(id);
-    const cortesCli = historico.filter((h) => normNome(h.clienteNome) === normNome(plano.nome));
+    const cortesCli = historico.filter((h) => cortePertenceAoPlano(h, plano));
     const pendentes = cortesCli.filter((h) => statusEfetivo(h, aberta) !== 'pago');
     const pagos = cortesCli.filter((h) => statusEfetivo(h, aberta) === 'pago');
     const totalPendente = pendentes.reduce((acc, i) => acc + Number(i.preco || 0), 0);
@@ -183,6 +203,7 @@
 
     return {
       ...plano,
+      tipo: 'mensal',
       cortesCli,
       pendentes,
       pagos,
@@ -190,7 +211,7 @@
       totalPago,
       totalAcumulado,
       vencimento,
-      emAlerta5Dias: totalPendente > 0 && vencimento.diasRestantes <= 5
+      emAlerta5Dias: vencimento.diasRestantes <= 5
     };
   }
 
@@ -204,7 +225,7 @@
     let alterou = false;
 
     planos.forEach((p) => {
-      const resumo = obterResumoCliente(id, p.nome, aberta);
+      const resumo = obterResumoCliente(id, p.nome, aberta, p.cpf);
       if (!resumo || !resumo.emAlerta5Dias) return;
 
       const chaveUnica = `${id}_${p.id}_${hojeChave}`;
@@ -216,12 +237,16 @@
           : `faltam ${resumo.vencimento.diasRestantes} dia(s)`;
 
       const valorFmt = formatarMoeda(resumo.totalPendente);
+      const detalheSaldo =
+        resumo.totalPendente > 0
+          ? `Saldo em aberto: ${valorFmt} (${resumo.pendentes.length} corte(s)).`
+          : 'Lembrete de renovação do Clube Mensalista.';
 
       window.NaReguaCorpo?.enviarNotificacao?.({
         destinoPerfil: 'barbeiro',
         barbeiroId: id,
-        titulo: `⏰ Cobrança ${resumo.tipo}: ${resumo.nome}`,
-        mensagem: `${textoDias} (${resumo.vencimento.label}). Saldo em aberto: ${valorFmt} (${resumo.pendentes.length} corte(s)).`,
+        titulo: `⏰ Clube Mensalista: ${resumo.nome}`,
+        mensagem: `${textoDias} (${resumo.vencimento.label}). ${detalheSaldo}`,
         tipo: 'padrao'
       });
 
@@ -229,8 +254,8 @@
         destinoPerfil: 'cliente',
         destinoUsuario: resumo.usuario || normNome(resumo.nome),
         barbeiroId: id,
-        titulo: `⏰ Lembrete de pagamento (${resumo.tipo})`,
-        mensagem: `${textoDias} para o acerto na barbearia (${resumo.vencimento.label}). Total em aberto: ${valorFmt}.`,
+        titulo: '⏰ Seu Clube Mensalista vence em breve',
+        mensagem: `${textoDias} para o acerto na barbearia (${resumo.vencimento.label}). ${detalheSaldo}`,
         tipo: 'padrao'
       });
 
@@ -325,7 +350,7 @@
             <strong>${formatarMoeda(r.totalAReceber)}</strong>
           </div>
           <div class="nrb-kpi-card">
-            <small>Acumulado (Planos)</small>
+            <small>Clube Mensalista</small>
             <strong>${r.qtdCortesPlano} · ${formatarMoeda(r.totalReferenciaPlano)}</strong>
           </div>
           <div class="nrb-kpi-card">
@@ -350,11 +375,9 @@
                     .map((h) => {
                       const st = estiloBadge(statusEfetivo(h, aberta));
                       const tagPlano =
-                        h.tipoPlano === 'mensal'
-                          ? ' · Mensal'
-                          : h.tipoPlano === 'semanal'
-                            ? ' · Semanal'
-                            : '';
+                        h.tipoPlano === 'mensal' || h.tipoPlano === 'semanal'
+                          ? ' · ⭐ Mensalista'
+                          : '';
                       return `
                   <div class="nrb-fila-row" style="border-color:${st.border};">
                     <div class="nrb-fila-row-topo">
@@ -387,12 +410,11 @@
   function renderizarAbaPlanos(barbeiroId, aberta, aoAtualizar) {
     verificarAlertasVencimento(barbeiroId, aberta);
     const planos = obterClientesPlanos(barbeiroId);
-    const enriquecidos = planos.map((p) => obterResumoCliente(barbeiroId, p.nome, aberta)).filter(Boolean);
+    const enriquecidos = planos.map((p) => obterResumoCliente(barbeiroId, p.nome, aberta, p.cpf)).filter(Boolean);
 
     const filtrados = enriquecidos.filter((p) => {
-      if (filtroTipo === 'mensal') return p.tipo === 'mensal';
-      if (filtroTipo === 'semanal') return p.tipo === 'semanal';
       if (filtroTipo === 'pendentes') return p.totalPendente > 0;
+      if (filtroTipo === 'emdia') return p.totalPendente <= 0;
       return true;
     });
 
@@ -402,8 +424,8 @@
       <article class="cartao-corpo">
         <div class="painel-topo" style="gap:8px;flex-wrap:wrap;">
           <div>
-            <h2 style="margin:0;">Clientes Mensal / Semanal</h2>
-            <small style="opacity:0.8;">${planos.length} cadastrado(s) · Em aberto: <strong style="color:#facc15;">${formatarMoeda(totalEmAbertoGeral)}</strong></small>
+            <h2 style="margin:0;">Clube Mensalista</h2>
+            <small style="opacity:0.8;">${planos.length} mensalista(s) · Em aberto: <strong style="color:#facc15;">${formatarMoeda(totalEmAbertoGeral)}</strong></small>
           </div>
           <button type="button" id="btnToggleNovoPlano" class="btn-chamar">
             ${formNovoAberto ? '✕ Fechar' : '+ Adicionar'}
@@ -415,36 +437,28 @@
             ? `
           <form id="formNovoClientePlano" class="auth-form" style="margin-top:12px;padding:12px;border-radius:12px;border:1px solid var(--borda-suave);background:rgba(255,255,255,0.02);">
             <p style="margin:0 0 8px;font-size:0.82rem;opacity:0.85;">
-              O valor é <strong>acumulativo</strong>: cada corte concluído entra automático na conta do cliente, e o app avisa quando faltar <strong>5 dias</strong> para o pagamento.
+              <strong>Nome e CPF obrigatórios</strong> (todo mensalista precisa ter conta de cliente). O app avisa automaticamente <strong>5 dias antes</strong> do vencimento.
             </p>
             <label class="auth-campo">
-              <span>Nome do cliente (igual ao cadastro/fila)</span>
-              <input type="text" id="planoCliNome" required placeholder="ex: Gustavo" />
+              <span>Nome completo do cliente (obrigatório)</span>
+              <input type="text" id="planoCliNome" required placeholder="ex: Gustavo Silva" />
             </label>
             <label class="auth-campo">
-              <span>Frequência de acerto</span>
-              <select id="planoCliTipo">
-                <option value="mensal">Mensal (acumula no mês)</option>
-                <option value="semanal">Semanal (acumula na semana)</option>
-              </select>
+              <span>CPF do cliente (obrigatório)</span>
+              <input type="text" id="planoCliCpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00" />
             </label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <label class="auth-campo">
                 <span>WhatsApp (opcional)</span>
                 <input type="text" id="planoCliWpp" placeholder="(21) 99999-9999" />
               </label>
-              <label class="auth-campo" id="wrapDiaMensal">
+              <label class="auth-campo">
                 <span>Dia de pagamento (1 a 31)</span>
                 <input type="number" id="planoCliDiaMensal" min="1" max="31" value="5" />
               </label>
-              <label class="auth-campo oculto" id="wrapDiaSemanal">
-                <span>Dia do pagamento (semanal)</span>
-                <select id="planoCliDiaSemanal">
-                  ${DIAS_SEMANA.map((d) => `<option value="${d.valor}" ${d.valor === 5 ? 'selected' : ''}>${d.nome}</option>`).join('')}
-                </select>
-              </label>
             </div>
-            <button type="submit" class="auth-submit">✓ Salvar cliente</button>
+            <div id="planoFormErro" class="auth-erro"></div>
+            <button type="submit" class="auth-submit">✓ Salvar mensalista</button>
           </form>
         `
             : ''
@@ -452,9 +466,8 @@
 
         <div class="subfiltros-barra" style="margin-top:12px;">
           <button type="button" class="subfiltro-chip ${filtroTipo === 'todos' ? 'ativo' : ''}" data-fin-filtro="todos">Todos</button>
-          <button type="button" class="subfiltro-chip ${filtroTipo === 'mensal' ? 'ativo' : ''}" data-fin-filtro="mensal">Mensal</button>
-          <button type="button" class="subfiltro-chip ${filtroTipo === 'semanal' ? 'ativo' : ''}" data-fin-filtro="semanal">Semanal</button>
           <button type="button" class="subfiltro-chip ${filtroTipo === 'pendentes' ? 'ativo' : ''}" data-fin-filtro="pendentes">Com pendência</button>
+          <button type="button" class="subfiltro-chip ${filtroTipo === 'emdia' ? 'ativo' : ''}" data-fin-filtro="emdia">Em dia</button>
         </div>
 
         <div class="nrb-fila-lista">
@@ -463,7 +476,7 @@
               ? filtrados
                   .map((p) => {
                     const aberto = clienteExpandidoId === p.id;
-                    const classeStatus = p.emAlerta5Dias
+                    const classeStatus = p.emAlerta5Dias && p.totalPendente > 0
                       ? 'alerta'
                       : p.totalPendente > 0
                         ? 'pendente'
@@ -486,7 +499,7 @@
                     <div class="nrb-plano-info">
                       <div class="nrb-plano-nome">
                         <span>${escaparHtml(p.nome)}</span>
-                        <span class="subfiltro-chip" style="padding:1px 7px;font-size:0.66rem;text-transform:capitalize;">${escaparHtml(p.tipo)}</span>
+                        <span class="subfiltro-chip" style="padding:1px 7px;font-size:0.66rem;">⭐ Mensalista</span>
                         ${
                           p.emAlerta5Dias
                             ? `<span style="font-size:0.66rem;padding:1px 7px;border-radius:999px;background:rgba(239,68,68,0.2);color:#f87171;font-weight:800;">⏰ ${txtDias}</span>`
@@ -494,7 +507,7 @@
                         }
                       </div>
                       <div class="nrb-plano-sub">
-                        ${p.cortesCli.length} corte(s) · Acumulado: ${formatarMoeda(p.totalAcumulado)} · Acerto: ${p.vencimento.label}
+                        CPF: ${mascararCpf(p.cpf)} · ${p.cortesCli.length} corte(s) · Acumulado: ${formatarMoeda(p.totalAcumulado)} · Acerto: ${p.vencimento.label}
                       </div>
                     </div>
                     <div class="nrb-plano-valor">
@@ -511,7 +524,7 @@
                     </button>
                     ${
                       temPendentes
-                        ? `<button type="button" class="btn-acao-sm" data-fin-quitar="${escaparHtml(p.nome)}" style="background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">✓ Quitar</button>`
+                        ? `<button type="button" class="btn-acao-sm" data-fin-quitar="${escaparHtml(p.id)}" data-fin-quitar-nome="${escaparHtml(p.nome)}" style="background:rgba(22,163,74,0.2);color:#4ade80;border:1px solid rgba(74,222,128,0.5);">✓ Quitar</button>`
                         : ''
                     }
                     ${
@@ -549,7 +562,7 @@
                         `;
                               })
                               .join('')
-                          : '<span style="font-size:0.82rem;opacity:0.8;">Nenhum corte registrado para este cliente ainda.</span>'
+                          : '<span style="font-size:0.82rem;opacity:0.8;">Nenhum corte registrado para este mensalista ainda.</span>'
                       }
                     </div>
                   `
@@ -559,7 +572,7 @@
               `;
                   })
                   .join('')
-              : '<div class="nrb-fila-vazia">Nenhum cliente mensal/semanal neste filtro.</div>'
+              : '<div class="nrb-fila-vazia">Nenhum mensalista neste filtro.</div>'
           }
         </div>
       </article>
@@ -573,38 +586,50 @@
           aoAtualizar();
         });
 
-        const selTipo = container.querySelector('#planoCliTipo');
-        const wrapMensal = container.querySelector('#wrapDiaMensal');
-        const wrapSemanal = container.querySelector('#wrapDiaSemanal');
-        selTipo?.addEventListener('change', () => {
-          const ehSem = selTipo.value === 'semanal';
-          wrapMensal?.classList.toggle('oculto', ehSem);
-          wrapSemanal?.classList.toggle('oculto', !ehSem);
+        const inputCpf = container.querySelector('#planoCliCpf');
+        inputCpf?.addEventListener('input', () => {
+          inputCpf.value = formatarCpfInput(inputCpf.value);
         });
 
         container.querySelector('#formNovoClientePlano')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          const erroEl = container.querySelector('#planoFormErro');
           const nome = container.querySelector('#planoCliNome')?.value.trim();
-          const tipo = container.querySelector('#planoCliTipo')?.value === 'semanal' ? 'semanal' : 'mensal';
+          const cpfLimpo = limparCpf(container.querySelector('#planoCliCpf')?.value);
           const whatsapp = container.querySelector('#planoCliWpp')?.value.trim() || '';
           const diaVencimento = Math.min(31, Math.max(1, Number(container.querySelector('#planoCliDiaMensal')?.value || 5)));
-          const diaSemana = Number(container.querySelector('#planoCliDiaSemanal')?.value ?? 5);
-          if (!nome) return;
+
+          if (!nome) {
+            if (erroEl) erroEl.textContent = 'Informe o nome completo do cliente.';
+            return;
+          }
+          if (cpfLimpo.length !== 11) {
+            if (erroEl) erroEl.textContent = 'Informe um CPF válido com 11 dígitos.';
+            return;
+          }
 
           const atual = obterClientesPlanos(barbeiroId);
+          if (atual.some((p) => limparCpf(p.cpf) === cpfLimpo)) {
+            if (erroEl) erroEl.textContent = 'Já existe um mensalista cadastrado com este CPF.';
+            return;
+          }
+
+          const contaVinc = buscarContaPorCpf(cpfLimpo);
+
           atual.unshift({
             id: `plano-${Date.now()}`,
-            nome,
-            tipo,
-            whatsapp,
+            nome: nome || contaVinc?.nome,
+            cpf: cpfLimpo,
+            usuario: contaVinc?.usuario || '',
+            tipo: 'mensal',
+            whatsapp: whatsapp || contaVinc?.whatsapp || '',
             diaVencimento,
-            diaSemana,
             criadoEm: Date.now()
           });
           salvarClientesPlanos(barbeiroId, atual);
           formNovoAberto = false;
           aoAtualizar();
-          mostrarToast(`Cliente "${nome}" salvo!`);
+          mostrarToast(`⭐ ${nome} adicionado ao Clube Mensalista!`);
         });
 
         container.querySelectorAll('[data-fin-filtro]').forEach((btn) => {
@@ -625,30 +650,33 @@
         container.querySelectorAll('[data-fin-rm]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const idRm = btn.dataset.finRm;
-            if (!window.confirm('Remover este cliente da lista Mensal/Semanal? (O histórico de cortes dele continua salvo)')) return;
+            if (!window.confirm('Remover este cliente do Clube Mensalista? (O histórico de cortes dele continua salvo)')) return;
             salvarClientesPlanos(
               barbeiroId,
               obterClientesPlanos(barbeiroId).filter((p) => p.id !== idRm)
             );
             aoAtualizar();
-            mostrarToast('Cliente removido do plano.');
+            mostrarToast('Cliente removido do Clube Mensalista.');
           });
         });
 
         container.querySelectorAll('[data-fin-quitar]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const nomeAlvo = normNome(btn.dataset.finQuitar);
-            if (!window.confirm(`Marcar todos os cortes pendentes de "${btn.dataset.finQuitar}" como PAGOS?`)) return;
+            const planoId = btn.dataset.finQuitar;
+            const nomeExib = btn.dataset.finQuitarNome || 'cliente';
+            const planoAlvo = obterClientesPlanos(barbeiroId).find((p) => p.id === planoId);
+            if (!planoAlvo) return;
+            if (!window.confirm(`Marcar todos os cortes pendentes de "${nomeExib}" como PAGOS?`)) return;
             const todos = lerJson(CHAVE_HISTORICO, []);
             const atualizados = todos.map((h) => {
-              if (normId(h.barbeiroId) === normId(barbeiroId) && normNome(h.clienteNome) === nomeAlvo) {
+              if (normId(h.barbeiroId) === normId(barbeiroId) && cortePertenceAoPlano(h, planoAlvo)) {
                 return { ...h, statusPagamento: 'pago' };
               }
               return h;
             });
             salvarHistoricoCompleto(atualizados);
             aoAtualizar();
-            mostrarToast(`Pendências de "${btn.dataset.finQuitar}" quitadas!`);
+            mostrarToast(`Pendências de "${nomeExib}" quitadas!`);
           });
         });
 
@@ -669,6 +697,8 @@
   }
 
   window.NaReguaFinanceiro = {
+    limparCpf,
+    mascararCpf,
     obterClientesPlanos,
     buscarPlanoPorCliente,
     obterResumoCliente,

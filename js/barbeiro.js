@@ -437,7 +437,7 @@
       promosCliente
     );
 
-    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(id, removido.nome);
+    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(id, removido.nome, removido.cpf);
 
     const hist = lerJson(CHAVE_HISTORICO, []);
     hist.unshift({
@@ -445,10 +445,11 @@
       barbeiroId: id,
       clienteId: removido.clienteId,
       clienteNome: removido.nome,
+      clienteCpf: removido.cpf || '',
       servicoNome: removido.servicoNome || 'Corte na régua',
       preco: calc.preco,
       descontoPct: calc.descontoPct,
-      tipoPlano: planoCli ? planoCli.tipo : 'avulso',
+      tipoPlano: planoCli ? 'mensal' : 'avulso',
       concluidoEm: Date.now(),
       statusPagamento: statusPagamento || 'pendente'
     });
@@ -475,7 +476,7 @@
       clienteAtual.nome,
       promosCliente
     );
-    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, clienteAtual.nome);
+    const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, clienteAtual.nome, clienteAtual.cpf);
 
     backdrop.innerHTML = `
       <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Finalizar atendimento">
@@ -485,7 +486,7 @@
         </div>
         <p style="margin:6px 0 14px;color:var(--texto-secundario);font-size:0.9rem;">
           Cliente: <strong>${escaparHtml(clienteAtual.nome)}</strong>${
-            planoCli ? ` <span style="padding:2px 7px;border-radius:999px;font-size:0.72rem;background:rgba(250,204,21,0.18);color:#facc15;text-transform:capitalize;">${escaparHtml(planoCli.tipo)}</span>` : ''
+            planoCli ? ` <span style="padding:2px 7px;border-radius:999px;font-size:0.72rem;background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.45);">⭐ Mensalista</span>` : ''
           }<br/>
           Serviço: ${escaparHtml(clienteAtual.servicoNome || 'Corte na régua')} · <strong>${formatarMoeda(calc.preco)}</strong>${
             calc.descontoPct ? ` <span style="color:#4ade80;">(${calc.descontoPct}% OFF)</span>` : ''
@@ -496,7 +497,7 @@
             🟢 Pago no dia
           </button>
           <button type="button" class="auth-submit" data-fin-status="pendente" style="background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.55);">
-            🟡 ${planoCli ? 'Lançar no plano (em aberto)' : 'Pendente (combinou pagar depois)'}
+            🟡 ${planoCli ? 'Lançar no Clube Mensalista (em aberto)' : 'Pendente (combinou pagar depois)'}
           </button>
           <button type="button" class="auth-submit" data-fin-status="nao_pago" style="background:rgba(239,68,68,0.2);color:#f87171;border:1px solid rgba(248,113,113,0.55);">
             🔴 Não pago
@@ -699,7 +700,7 @@
       <div class="subabas-barra">
         <button type="button" class="subaba-btn ${subabaRel === 'resumo' ? 'ativa' : ''}" data-rel-aba="resumo">Resumo</button>
         <button type="button" class="subaba-btn ${subabaRel === 'historico' ? 'ativa' : ''}" data-rel-aba="historico">Histórico (${doBarbeiro.length})</button>
-        <button type="button" class="subaba-btn ${subabaRel === 'planos' ? 'ativa' : ''}" data-rel-aba="planos">Mensal / Semanal (${qtdPlanos})</button>
+        <button type="button" class="subaba-btn ${subabaRel === 'planos' ? 'ativa' : ''}" data-rel-aba="planos">Clube Mensalista (${qtdPlanos})</button>
       </div>
     `;
 
@@ -730,11 +731,9 @@
                         const st = estiloStatus(stKey);
                         const hId = h.id || `idx-${idx}`;
                         const tagPlano =
-                          h.tipoPlano === 'mensal'
-                            ? ' · Mensal'
-                            : h.tipoPlano === 'semanal'
-                              ? ' · Semanal'
-                              : '';
+                          h.tipoPlano === 'mensal' || h.tipoPlano === 'semanal'
+                            ? ' · ⭐ Mensalista'
+                            : '';
                         const dataCurta = h.concluidoEm
                           ? new Date(h.concluidoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
                           : '';
@@ -1337,7 +1336,7 @@
                         item.nome,
                         promosCliente
                       );
-                      const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, item.nome);
+                      const planoCli = window.NaReguaFinanceiro?.buscarPlanoPorCliente?.(barbeiroId, item.nome, item.cpf);
                       return `
                 <div class="nrb-fila-row">
                   <div class="nrb-fila-row-topo">
@@ -1345,7 +1344,7 @@
                     <div class="nrb-fila-info">
                       <div class="nrb-fila-nome">
                         <span>#${i + 1} · ${escaparHtml(item.nome)}</span>
-                        ${planoCli ? `<span class="subfiltro-chip" style="padding:1px 6px;font-size:0.65rem;">${escaparHtml(planoCli.tipo)}</span>` : ''}
+                        ${planoCli ? `<span class="subfiltro-chip" style="padding:1px 6px;font-size:0.65rem;background:rgba(250,204,21,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.45);">⭐ Mensalista</span>` : ''}
                       </div>
                       <div class="nrb-fila-sub">
                         ${item.cadeiraNome ? `${escaparHtml(item.cadeiraNome)} · ` : ''}${escaparHtml(item.servicoNome || 'Corte na régua')} · ~${duracao} min
