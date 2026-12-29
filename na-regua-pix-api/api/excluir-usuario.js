@@ -1,14 +1,30 @@
-import admin from 'firebase-admin';
+import { getApps, initializeApp, cert } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 
 const ADMIN_UID = 'YldgJhWvSHQKdS9UY5RPGP5DE1l1';
 
 function initAdmin() {
-  if (admin.apps.length) return;
+  if (getApps().length > 0) return;
+
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-  if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY não está definida na Vercel');
-  const serviceAccount = JSON.parse(raw);
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
+  if (!raw) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY não está definida na Vercel');
+  }
+
+  let serviceAccount;
+  try {
+    serviceAccount = JSON.parse(raw);
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY não é um JSON válido');
+  }
+
+  if (serviceAccount.private_key && typeof serviceAccount.private_key === 'string') {
+    serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, '\n');
+  }
+
+  initializeApp({
+    credential: cert(serviceAccount)
   });
 }
 
@@ -28,35 +44,33 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Token de autenticação ausente' });
     }
 
+    const auth = getAuth();
+    const db = getFirestore();
+
     const idToken = authHeader.slice(7).trim();
-    const decoded = await admin.auth().verifyIdToken(idToken);
+    const decoded = await auth.verifyIdToken(idToken);
 
     if (decoded.uid !== ADMIN_UID) {
       return res.status(403).json({ error: 'Apenas o Admin pode excluir contas' });
     }
 
     const { uid, email } = req.body || {};
-    if (!uid && !email) {
-      return res.status(400).json({ error: 'Informe uid ou email' });
-    }
-
-    const db = admin.firestore();
     let targetUid = uid ? String(uid).trim() : '';
 
     if (!targetUid && email) {
       const emailLimpo = String(email).trim().toLowerCase();
       try {
-        const user = await admin.auth().getUserByEmail(emailLimpo);
+        const user = await auth.getUserByEmail(emailLimpo);
         targetUid = user.uid;
       } catch (err) {
-        if (err.code !== 'auth/user-not-found') throw err;
+        if (err?.code !== 'auth/user-not-found') throw err;
         const snap = await db.collection('usuarios').where('email', '==', emailLimpo).limit(1).get();
         if (!snap.empty) targetUid = snap.docs[0].id;
       }
     }
 
     if (!targetUid) {
-      return res.status(200).json({ ok: true, aviso: 'Usuário não encontrado no Auth nem no Firestore' });
+      return res.status(400).json({ error: 'Informe uid ou email válido' });
     }
 
     if (targetUid === ADMIN_UID) {
@@ -65,10 +79,10 @@ export default async function handler(req, res) {
 
     let deletedAuth = false;
     try {
-      await admin.auth().deleteUser(targetUid);
+      await auth.deleteUser(targetUid);
       deletedAuth = true;
     } catch (err) {
-      if (err.code !== 'auth/user-not-found') throw err;
+      if (err?.code !== 'auth/user-not-found') throw err;
     }
 
     const userDocRef = db.collection('usuarios').doc(targetUid);
@@ -87,6 +101,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Erro ao excluir usuário:', err);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: err?.message || 'Erro interno ao excluir usuário' });
   }
 }
