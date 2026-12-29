@@ -40,22 +40,52 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Informe uid ou email' });
     }
 
-    let targetUid = uid;
+    const db = admin.firestore();
+    let targetUid = uid ? String(uid).trim() : '';
+
     if (!targetUid && email) {
-      const user = await admin.auth().getUserByEmail(String(email).trim().toLowerCase());
-      targetUid = user.uid;
+      const emailLimpo = String(email).trim().toLowerCase();
+      try {
+        const user = await admin.auth().getUserByEmail(emailLimpo);
+        targetUid = user.uid;
+      } catch (err) {
+        if (err.code !== 'auth/user-not-found') throw err;
+        const snap = await db.collection('usuarios').where('email', '==', emailLimpo).limit(1).get();
+        if (!snap.empty) targetUid = snap.docs[0].id;
+      }
+    }
+
+    if (!targetUid) {
+      return res.status(200).json({ ok: true, aviso: 'Usuário não encontrado no Auth nem no Firestore' });
     }
 
     if (targetUid === ADMIN_UID) {
       return res.status(400).json({ error: 'Não é permitido excluir a conta Admin' });
     }
 
-    await admin.auth().deleteUser(targetUid);
-    return res.status(200).json({ ok: true, uid: targetUid });
-  } catch (err) {
-    if (err.code === 'auth/user-not-found') {
-      return res.status(200).json({ ok: true, aviso: 'Usuário já não existia no Auth' });
+    let deletedAuth = false;
+    try {
+      await admin.auth().deleteUser(targetUid);
+      deletedAuth = true;
+    } catch (err) {
+      if (err.code !== 'auth/user-not-found') throw err;
     }
+
+    const userDocRef = db.collection('usuarios').doc(targetUid);
+    const userDocSnap = await userDocRef.get();
+    let deletedFirestore = false;
+    if (userDocSnap.exists) {
+      await userDocRef.delete();
+      deletedFirestore = true;
+    }
+
+    return res.status(200).json({
+      ok: true,
+      uid: targetUid,
+      deletedAuth,
+      deletedFirestore
+    });
+  } catch (err) {
     console.error('Erro ao excluir usuário:', err);
     return res.status(500).json({ error: err.message });
   }

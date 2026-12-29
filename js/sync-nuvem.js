@@ -21,6 +21,7 @@
   const db = firebase.firestore();
   const auth = firebase.auth ? firebase.auth() : null;
   const COLECAO = 'naregua_estado';
+  const CHAVE_CONTAS = 'naregua_contas_v2';
   const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
 
   const CHAVES_LEITURA_PUBLICA = [
@@ -35,8 +36,8 @@
     'naregua_cadeiras_v1'
   ];
 
+  // naregua_contas_v2 fica apenas como cache local espelhado de `usuarios`
   const CHAVES_AUTENTICADAS = [
-    'naregua_contas_v2',
     'naregua_clientes_planos_v1',
     'naregua_solicitacoes_barbeiro_v1',
     CHAVE_EXCLUIDAS,
@@ -54,6 +55,8 @@
   let aplicandoDaNuvem = false;
   let usuarioAutenticado = auth ? auth.currentUser : null;
   let quotaEsgotada = false;
+  let unsubUsuarios = null;
+  let fonteUsuariosAtiva = false;
 
   const listenersAtivos = new Map();
   const chavesBloqueadas = new Set();
@@ -62,6 +65,7 @@
 
   function podeEscreverChave(chave) {
     if (quotaEsgotada) return false;
+    if (chave === CHAVE_CONTAS) return false; // fonte da verdade: coleção `usuarios`
     if (!CHAVES_SYNC.includes(chave)) return false;
     if (chavesBloqueadas.has(chave)) return false;
     if (chave === 'naregua_fila_v2') return true;
@@ -75,23 +79,11 @@
     return Boolean(usuarioAutenticado);
   }
 
-  function chavesConta(c) {
-    if (!c || typeof c !== 'object') return [];
-    return [c.id, c.firebaseUid, c.email, c.usuario, c.barbeiroId]
-      .map((v) => String(v || '').trim().toLowerCase())
-      .filter(Boolean);
-  }
-
-  function chaveUnicaConta(c) {
-    const ks = chavesConta(c);
-    return ks[0] || '';
-  }
-
   function temUidFirebase(c) {
     if (typeof window.NaReguaFirebaseGuard?.temUidFirebase === 'function') {
       return window.NaReguaFirebaseGuard.temUidFirebase(c);
     }
-    return Boolean(c && String(c.firebaseUid || '').trim());
+    return Boolean(c && (c.firebaseUid || c.id));
   }
 
   function obterExcluidasSet() {
@@ -107,71 +99,20 @@
     }
   }
 
-  function mesclarExcluidas(localRaw, nuvemRaw) {
-    try {
-      const localArr = JSON.parse(localRaw || '[]');
-      const nuvemArr = JSON.parse(nuvemRaw || '[]');
-      const uniao = new Set(
-        [...(Array.isArray(nuvemArr) ? nuvemArr : []), ...(Array.isArray(localArr) ? localArr : [])]
-          .map((v) => String(v || '').trim().toLowerCase())
-          .filter(Boolean)
-      );
-      const nuvemLen = Array.isArray(nuvemArr)
-        ? new Set(nuvemArr.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean)).size
-        : 0;
-      return {
-        valor: JSON.stringify(Array.from(uniao)),
-        precisaSubir: uniao.size > nuvemLen
-      };
-    } catch (_) {
-      return { valor: nuvemRaw, precisaSubir: false };
+  function gravarCacheContas(lista) {
+    const normalizada = (Array.isArray(lista) ? lista : [])
+      .filter((c) => c && temUidFirebase(c))
+      .map((c) => ({ ...c, syncFirebase: true }));
+
+    const serializada = JSON.stringify(normalizada);
+    const atual = localStorage.getItem(CHAVE_CONTAS);
+    if (atual !== serializada) {
+      aplicandoDaNuvem = true;
+      setItemOriginal.call(localStorage, CHAVE_CONTAS, serializada);
+      aplicandoDaNuvem = false;
+      document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
     }
-  }
-
-  function marcarContaExcluidaNaNuvem(chavesParaExcluir) {
-    const novas = (Array.isArray(chavesParaExcluir) ? chavesParaExcluir : [chavesParaExcluir])
-      .map((v) => String(v || '').trim().toLowerCase())
-      .filter(Boolean);
-    if (!novas.length) return;
-    const set = obterExcluidasSet();
-    novas.forEach((k) => set.add(k));
-    const serializada = JSON.stringify(Array.from(set));
-    aplicandoDaNuvem = true;
-    setItemOriginal.call(localStorage, CHAVE_EXCLUIDAS, serializada);
-    aplicandoDaNuvem = false;
-    subirParaNuvem(CHAVE_EXCLUIDAS, serializada);
-    forcarSyncContas();
-  }
-
-  function mesclarContas(localRaw, nuvemRaw) {
-    try {
-      const excluidas = obterExcluidasSet();
-      const nuvemArr = JSON.parse(nuvemRaw || '[]');
-      if (!Array.isArray(nuvemArr)) {
-        return { valor: '[]', precisaSubir: false };
-      }
-
-      const mapa = new Map();
-      let removeuDaNuvem = false;
-
-      nuvemArr.forEach((c) => {
-        if (!c) return;
-        if (!temUidFirebase(c) || chavesConta(c).some((k) => excluidas.has(k))) {
-          removeuDaNuvem = true;
-          return;
-        }
-        const k = chaveUnicaConta(c);
-        if (k) mapa.set(k, { ...c, syncFirebase: true });
-      });
-
-      const mesclada = Array.from(mapa.values());
-      return {
-        valor: JSON.stringify(mesclada),
-        precisaSubir: removeuDaNuvem
-      };
-    } catch (_) {
-      return { valor: nuvemRaw, precisaSubir: false };
-    }
+    atualizarLojasPublicas(serializada);
   }
 
   function pararTodosListeners() {
@@ -179,6 +120,11 @@
       try { unsub(); } catch (_) {}
     });
     listenersAtivos.clear();
+    if (unsubUsuarios) {
+      try { unsubUsuarios(); } catch (_) {}
+      unsubUsuarios = null;
+    }
+    fonteUsuariosAtiva = false;
   }
 
   function pararListener(chave) {
@@ -271,25 +217,37 @@
     } catch (_) {}
   }
 
-  function forcarSyncContas() {
-    const atual = localStorage.getItem('naregua_contas_v2');
-    if (!atual) return;
-    const excluidas = obterExcluidasSet();
+  async function forcarSyncContas() {
+    if (!usuarioAutenticado || quotaEsgotada) return;
     try {
-      const parsed = JSON.parse(atual);
-      const filtrada = Array.isArray(parsed)
-        ? parsed.filter((c) => temUidFirebase(c) && !chavesConta(c).some((k) => excluidas.has(k)))
-        : parsed;
-      const serializada = JSON.stringify(filtrada);
-      aplicandoDaNuvem = true;
-      setItemOriginal.call(localStorage, 'naregua_contas_v2', serializada);
-      aplicandoDaNuvem = false;
-      subirParaNuvem('naregua_contas_v2', serializada);
-      atualizarLojasPublicas(serializada);
-    } catch (_) {
-      subirParaNuvem('naregua_contas_v2', atual);
-      atualizarLojasPublicas(atual);
+      const snap = await db.collection('usuarios').get();
+      const contasDaNuvem = snap.docs.map((doc) => ({
+        id: doc.id,
+        firebaseUid: doc.id,
+        ...doc.data()
+      }));
+      gravarCacheContas(contasDaNuvem);
+    } catch (err) {
+      tratarErroFirestore('usuarios', err);
     }
+  }
+
+  function marcarContaExcluidaNaNuvem(chavesParaExcluir) {
+    const novas = (Array.isArray(chavesParaExcluir) ? chavesParaExcluir : [chavesParaExcluir])
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (!novas.length) return;
+
+    const uniao = obterExcluidasSet();
+    novas.forEach((k) => uniao.add(k));
+    const serializada = JSON.stringify(Array.from(uniao));
+
+    aplicandoDaNuvem = true;
+    setItemOriginal.call(localStorage, CHAVE_EXCLUIDAS, serializada);
+    aplicandoDaNuvem = false;
+
+    subirParaNuvem(CHAVE_EXCLUIDAS, serializada);
+    forcarSyncContas();
   }
 
   Storage.prototype.setItem = function (chave, valor) {
@@ -301,9 +259,6 @@
     if (anterior === novoValor) return;
 
     subirParaNuvem(chave, novoValor);
-    if (chave === 'naregua_contas_v2') {
-      atualizarLojasPublicas(novoValor);
-    }
   };
 
   function iniciarListener(chave) {
@@ -315,46 +270,35 @@
       .doc(chave)
       .onSnapshot(
         (doc) => {
-          if (!doc.exists) {
-            if (usuarioAutenticado && chave !== 'naregua_cadeiras_v1') {
-              const localExistente = localStorage.getItem(chave);
-              if (localExistente && localExistente !== '[]' && localExistente !== '{}' && podeEscreverChave(chave)) {
-                subirParaNuvem(chave, localExistente);
-              }
-            }
-            return;
-          }
-
+          if (!doc.exists) return;
           const dados = doc.data();
           if (!dados || typeof dados.valor !== 'string') return;
+
+          // Quando `usuarios` está ativo, ignora snapshot legado de contas
+          if (chave === CHAVE_CONTAS && fonteUsuariosAtiva) return;
 
           ultimoValorEnviado.set(chave, dados.valor);
           const atualLocal = localStorage.getItem(chave);
 
           if (chave === CHAVE_EXCLUIDAS) {
-            const res = mesclarExcluidas(atualLocal || '[]', dados.valor);
-            if (atualLocal !== res.valor) {
+            const uniao = obterExcluidasSet();
+            try {
+              const nuvemArr = JSON.parse(dados.valor || '[]');
+              if (Array.isArray(nuvemArr)) {
+                nuvemArr.forEach((k) => {
+                  const limpo = String(k || '').trim().toLowerCase();
+                  if (limpo) uniao.add(limpo);
+                });
+              }
+            } catch (_) {}
+            const mesclada = JSON.stringify(Array.from(uniao));
+            if (atualLocal !== mesclada) {
               aplicandoDaNuvem = true;
-              setItemOriginal.call(localStorage, chave, res.valor);
+              setItemOriginal.call(localStorage, chave, mesclada);
               aplicandoDaNuvem = false;
             }
-            if (res.precisaSubir) {
-              subirParaNuvem(chave, res.valor);
-            }
-            return;
-          }
-
-          if (chave === 'naregua_contas_v2') {
-            const res = mesclarContas(atualLocal || '[]', dados.valor);
-            if (atualLocal !== res.valor) {
-              aplicandoDaNuvem = true;
-              setItemOriginal.call(localStorage, chave, res.valor);
-              aplicandoDaNuvem = false;
-              atualizarLojasPublicas(res.valor);
-              document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
-            }
-            if (res.precisaSubir) {
-              subirParaNuvem(chave, res.valor);
+            if (mesclada !== dados.valor) {
+              subirParaNuvem(chave, mesclada);
             }
             return;
           }
@@ -379,6 +323,22 @@
     listenersAtivos.set(chave, unsubscribe);
   }
 
+  function iniciarListenerUsuarios() {
+    if (unsubUsuarios || !usuarioAutenticado || quotaEsgotada) return;
+    unsubUsuarios = db.collection('usuarios').onSnapshot(
+      (snapshot) => {
+        fonteUsuariosAtiva = true;
+        const contasDaNuvem = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          firebaseUid: doc.id,
+          ...doc.data()
+        }));
+        gravarCacheContas(contasDaNuvem);
+      },
+      (err) => tratarErroFirestore('usuarios', err)
+    );
+  }
+
   function sincronizarListenersPorSessao() {
     CHAVES_SYNC.forEach((chave) => {
       if (podeEscutarChave(chave)) {
@@ -396,12 +356,17 @@
       usuarioAutenticado = user || null;
       chavesBloqueadas.clear();
       sincronizarListenersPorSessao();
+
       if (usuarioAutenticado) {
-        const contasAtuais = localStorage.getItem('naregua_contas_v2');
-        if (contasAtuais) {
-          atualizarLojasPublicas(contasAtuais);
+        iniciarListenerUsuarios();
+      } else {
+        if (unsubUsuarios) {
+          try { unsubUsuarios(); } catch (_) {}
+          unsubUsuarios = null;
         }
+        fonteUsuariosAtiva = false;
       }
+
       document.dispatchEvent(
         new CustomEvent('naregua:auth-alterado', { detail: { user: usuarioAutenticado } })
       );
@@ -428,7 +393,7 @@
   window.NaReguaSync = {
     db,
     auth,
-    chaves: CHAVES_SYNC,
+    chaves: [...CHAVES_SYNC, CHAVE_CONTAS],
     chavesAutenticadas: CHAVES_AUTENTICADAS,
     forcarSyncContas,
     marcarContaExcluidaNaNuvem

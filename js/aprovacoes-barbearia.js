@@ -96,7 +96,8 @@
     barbearia,
     telefone = '',
     comprovante = '',
-    indicacao = ''
+    indicacao = '',
+    uid = ''
   }) {
     const nomeLimpo = String(nome || '').trim();
     const userLimpo = normalizar(usuario).replace(/^@+/, '');
@@ -118,6 +119,7 @@
     if (existenteIdx !== -1) {
       lista[existenteIdx] = {
         ...lista[existenteIdx],
+        uid: uid || lista[existenteIdx].uid || '',
         nome: nomeLimpo || lista[existenteIdx].nome,
         barbearia: barbLimpa,
         telefone: String(telefone || lista[existenteIdx].telefone || '').trim(),
@@ -131,6 +133,7 @@
 
     const nova = {
       id: `sol-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      uid: String(uid || '').trim(),
       nome: nomeLimpo || barbLimpa,
       usuario: userLimpo || `barb-${Date.now()}`,
       barbearia: barbLimpa,
@@ -148,49 +151,98 @@
 
   async function atualizarBarbeiroNoFirestore(item, contaAprovada, expiraEm) {
     const db = window.NaReguaSync?.db;
-    if (!db) return;
+    if (!db) {
+      console.error('[Aprovações] Firestore (window.NaReguaSync.db) não disponível.');
+      return false;
+    }
 
     const userAlvo = normalizar(item.usuario).replace(/^@+/, '');
-    const barbId = normalizar(contaAprovada?.barbeiroId || userAlvo);
+    const barbId = normalizar(contaAprovada?.barbeiroId || item.barbearia || userAlvo).replace(/^@+/, '');
     const payload = {
       usuario: contaAprovada?.usuario || userAlvo,
       perfil: 'barbeiro',
       barbeiroId: barbId,
       barbearia: contaAprovada?.barbearia || item.barbearia || '',
       suspensa: false,
+      bloqueadaManual: false,
       aprovadoEm: Date.now(),
       expiraEm
     };
 
-    // 1. Se já temos o UID na mão, atualiza direto
-    const uidDireto = contaAprovada?.firebaseUid || contaAprovada?.id;
+    // 1. Se já temos o UID direto (da conta ou da solicitação), atualiza sem buscar
+    const uidDireto = item.uid || contaAprovada?.firebaseUid || contaAprovada?.id;
     if (uidDireto && !String(uidDireto).startsWith('cli-') && !String(uidDireto).startsWith('usr-')) {
       try {
-        await db.collection('usuarios').doc(String(uidDireto)).set(payload, { merge: true });
-        return;
-      } catch (_) {}
+        const docRef = db.collection('usuarios').doc(String(uidDireto));
+        const snap = await docRef.get();
+        if (snap.exists && snap.data()?.perfil === 'admin') {
+          console.warn('[Aprovações] Bloqueado: tentativa de alterar conta Admin.');
+          return false;
+        }
+        await docRef.set(payload, { merge: true });
+        return true;
+      } catch (err) {
+        console.error('[Aprovações] Falha ao atualizar por UID:', err);
+      }
     }
 
-    // 2. Fallback na nuvem: procura o usuário no Firestore pelo campo `usuario`
-    try {
-      const snapUser = await db.collection('usuarios').where('usuario', '==', userAlvo).limit(1).get();
-      if (!snapUser.empty) {
-        await snapUser.docs[0].ref.set(payload, { merge: true });
-        return;
+    // 2. Procura no Firestore por `usuario`
+    if (userAlvo) {
+      try {
+        const snapUser = await db.collection('usuarios').where('usuario', '==', userAlvo).limit(1).get();
+        if (!snapUser.empty) {
+          if (snapUser.docs[0].data()?.perfil === 'admin') {
+            console.warn('[Aprovações] Bloqueado: tentativa de alterar conta Admin.');
+            return false;
+          }
+          await snapUser.docs[0].ref.set(payload, { merge: true });
+          return true;
+        }
+      } catch (err) {
+        console.error('[Aprovações] Falha ao buscar por usuario:', err);
       }
-    } catch (_) {}
+    }
 
-    // 3. Fallback na nuvem: procura pelo e-mail sombra ou e-mail real
-    try {
-      const emailBusca = userAlvo.includes('@') ? userAlvo : `${userAlvo}@naregua.app`;
-      const snapEmail = await db.collection('usuarios').where('email', '==', emailBusca).limit(1).get();
-      if (!snapEmail.empty) {
-        await snapEmail.docs[0].ref.set(payload, { merge: true });
+    // 3. Procura no Firestore por `email` (sombra ou real)
+    if (userAlvo) {
+      try {
+        const emailBusca = userAlvo.includes('@') ? userAlvo : `${userAlvo}@naregua.app`;
+        const snapEmail = await db.collection('usuarios').where('email', '==', emailBusca).limit(1).get();
+        if (!snapEmail.empty) {
+          if (snapEmail.docs[0].data()?.perfil === 'admin') {
+            console.warn('[Aprovações] Bloqueado: tentativa de alterar conta Admin.');
+            return false;
+          }
+          await snapEmail.docs[0].ref.set(payload, { merge: true });
+          return true;
+        }
+      } catch (err) {
+        console.error('[Aprovações] Falha ao buscar por email:', err);
       }
-    } catch (_) {}
+    }
+
+    // 4. Procura no Firestore por `barbeiroId` (caso já tenha sido gravado antes)
+    if (barbId) {
+      try {
+        const snapBarb = await db.collection('usuarios').where('barbeiroId', '==', barbId).limit(1).get();
+        if (!snapBarb.empty) {
+          if (snapBarb.docs[0].data()?.perfil === 'admin') {
+            console.warn('[Aprovações] Bloqueado: tentativa de alterar conta Admin.');
+            return false;
+          }
+          await snapBarb.docs[0].ref.set(payload, { merge: true });
+          return true;
+        }
+      } catch (err) {
+        console.error('[Aprovações] Falha ao buscar por barbeiroId:', err);
+      }
+    }
+
+    console.warn('[Aprovações] Usuário não encontrado no Firestore para virar barbeiro:', { item, barbId });
+    return false;
   }
 
-  function aprovarSolicitacao(solicitacaoId) {
+  async function aprovarSolicitacao(solicitacaoId) {
     const lista = lerSolicitacoes();
     const idx = lista.findIndex((s) => s.id === solicitacaoId);
     if (idx === -1) return false;
@@ -223,20 +275,23 @@
       let contaAprovada = null;
 
       const atualizadas = contas.map((c) => {
+        if (!c || c.perfil === 'admin') return c;
         if (
-          c &&
-          (normalizar(c.usuario).replace(/^@+/, '') === normalizar(item.usuario).replace(/^@+/, '') ||
-            normalizar(c.email) === normalizar(item.usuario) ||
-            normalizar(c.emailRecuperacao) === normalizar(item.usuario))
+          (item.uid && (c.firebaseUid === item.uid || c.id === item.uid)) ||
+          normalizar(c.usuario).replace(/^@+/, '') === normalizar(item.usuario).replace(/^@+/, '') ||
+          normalizar(c.email) === normalizar(item.usuario) ||
+          normalizar(c.emailRecuperacao) === normalizar(item.usuario) ||
+          normalizar(c.barbeiroId) === normalizar(item.barbearia)
         ) {
           alterou = true;
-          const barbId = normalizar(c.barbeiroId || item.usuario).replace(/^@+/, '');
+          const barbId = normalizar(c.barbeiroId || item.barbearia || item.usuario).replace(/^@+/, '');
           contaAprovada = {
             ...c,
             perfil: 'barbeiro',
             barbeiroId: barbId,
             barbearia: item.barbearia || c.barbearia || c.nome,
             suspensa: false,
+            bloqueadaManual: false,
             aprovadaEm: agora,
             expiraEm
           };
@@ -249,9 +304,14 @@
         window.NaReguaCorpo.salvarContas(atualizadas);
       }
 
-      // Sempre atualiza no Firestore (nuvem)
-      atualizarBarbeiroNoFirestore(item, contaAprovada, expiraEm);
-    } catch (_) {}
+      // Sempre atualiza no Firestore (nuvem) e espera concluir
+      await atualizarBarbeiroNoFirestore(item, contaAprovada, expiraEm);
+      if (window.NaReguaSync?.forcarSyncContas) {
+        window.NaReguaSync.forcarSyncContas();
+      }
+    } catch (err) {
+      console.error('[Aprovações] Erro ao aprovar solicitação:', err);
+    }
 
     return true;
   }
@@ -382,8 +442,8 @@
     `;
 
     container.querySelectorAll('[data-aprovar-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        aprovarSolicitacao(btn.getAttribute('data-aprovar-id'));
+      btn.addEventListener('click', async () => {
+        await aprovarSolicitacao(btn.getAttribute('data-aprovar-id'));
         renderizarPainelAdmin(container);
       });
     });
