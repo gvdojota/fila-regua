@@ -2,8 +2,11 @@ import admin from 'firebase-admin';
 
 const ADMIN_UID = 'YldgJhWvSHQKdS9UY5RPGP5DE1l1';
 
-if (!admin.apps.length) {
-  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+function initAdmin() {
+  if (admin.apps.length) return;
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY não está definida na Vercel');
+  const serviceAccount = JSON.parse(raw);
   admin.initializeApp({
     credential: admin.credential.cert(serviceAccount)
   });
@@ -18,6 +21,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
+    initAdmin();
+
     const authHeader = req.headers.authorization || '';
     if (!authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'Token de autenticação ausente' });
@@ -51,7 +56,7 @@ export default async function handler(req, res) {
     if (err.code === 'auth/user-not-found') {
       return res.status(200).json({ ok: true, aviso: 'Usuário já não existia no Auth' });
     }
-    console.error('Erro ao excluir usuário no Firebase Auth:', err);
+    console.error('Erro ao excluir usuário:', err);
     return res.status(500).json({ error: err.message });
   }
 }
