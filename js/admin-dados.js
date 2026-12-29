@@ -104,6 +104,9 @@
   }
 
   function isContaFirebase(conta) {
+    if (typeof window.NaReguaFirebaseGuard?.temUidFirebase === 'function') {
+      return window.NaReguaFirebaseGuard.temUidFirebase(conta) && conta?.syncFirebase !== false;
+    }
     const temUidReal = Boolean(String(conta?.firebaseUid || '').trim());
     return temUidReal && conta?.syncFirebase !== false;
   }
@@ -151,6 +154,40 @@
     return melhorId ? { id: melhorId, qtd: maiorQtd } : null;
   }
 
+  async function excluirUsuarioNoFirebaseAuth(conta) {
+    const uid = String(conta?.firebaseUid || '').trim();
+    const email = String(conta?.email || '').trim().toLowerCase();
+    if (!uid && !email) return;
+
+    try {
+      // 1. Apaga o documento no Firestore (usuarios/{uid})
+      if (uid && window.NaReguaSync?.db) {
+        await window.NaReguaSync.db.collection('usuarios').doc(uid).delete().catch(() => {});
+      }
+
+      // 2. Obtém o token do Admin logado e apaga no Firebase Authentication
+      const adminUser = window.firebase?.auth?.().currentUser;
+      const headers = { 'Content-Type': 'application/json' };
+      if (adminUser) {
+        const token = await adminUser.getIdToken();
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const resp = await fetch('https://na-regua-pix-api-v1.vercel.app/api/excluir-usuario', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ uid: uid || undefined, email: email || undefined })
+      });
+
+      if (!resp.ok) {
+        const dados = await resp.json().catch(() => ({}));
+        console.warn('Falha ao excluir no Firebase Auth:', dados.error || resp.status);
+      }
+    } catch (err) {
+      console.warn('Falha ao excluir no Firebase Auth:', err);
+    }
+  }
+
   function registarExclusaoContas(contasAlvo) {
     const excluidas = new Set(lerJson(CHAVE_EXCLUIDAS, []));
     (Array.isArray(contasAlvo) ? contasAlvo : []).forEach((c) => {
@@ -160,6 +197,7 @@
           window.NaReguaSync.marcarContaExcluidaNaNuvem(c);
         } catch (_) {}
       }
+      excluirUsuarioNoFirebaseAuth(c);
     });
     const arr = Array.from(excluidas).slice(-500);
     salvarJson(CHAVE_EXCLUIDAS, arr);
@@ -170,6 +208,7 @@
     const excluidas = registarExclusaoContas(alvosParaRegisto);
     const atuais = window.NaReguaCorpo?.lerContas?.() || [];
     const restantes = atuais.filter((c) => {
+      if (!isContaFirebase(c)) return false;
       if (predicadoRemover(c)) {
         chavesDeConta(c).forEach((k) => excluidas.add(k));
         return false;
@@ -180,6 +219,28 @@
     window.NaReguaCorpo?.salvarContas?.(restantes);
     window.NaReguaSync?.forcarSyncContas?.();
     registrarAuditoria('exclusao', rotuloAuditoria);
+  }
+
+  function limparContasSemFirebase() {
+    if (typeof window.NaReguaFirebaseGuard?.purgarContasLocais === 'function') {
+      const removidas = window.NaReguaFirebaseGuard.purgarContasLocais();
+      if (removidas > 0) {
+        registrarAuditoria('limpeza', `${removidas} conta(s) local(is) removida(s)`);
+      }
+      document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
+      return removidas;
+    }
+
+    const atuais = window.NaReguaCorpo?.lerContas?.() || [];
+    const filtradas = atuais.filter((c) => isContaFirebase(c));
+    const removidas = atuais.length - filtradas.length;
+    if (removidas > 0) {
+      window.NaReguaCorpo?.salvarContas?.(filtradas);
+      window.NaReguaSync?.forcarSyncContas?.();
+      registrarAuditoria('limpeza', `${removidas} conta(s) local(is) removida(s)`);
+      document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
+    }
+    return removidas;
   }
 
   function badgeSyncFirebase(conta) {
@@ -295,6 +356,7 @@
         localStorage.setItem(k, JSON.stringify(v));
       } catch (_) {}
     });
+    limparContasSemFirebase();
     salvarJson(CHAVE_BACKUP_META, { ultimaRestauracao: new Date().toISOString() });
     registrarAuditoria('backup', 'Restauração de JSON aplicada');
     document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
@@ -326,6 +388,7 @@
     isContaFirebase,
     obterBarbeariaMaisFrequentada,
     aplicarExclusaoESalvar,
+    limparContasSemFirebase,
     badgeSyncFirebase,
     garantirValidadeBarbeiro,
     obterStatusValidade,

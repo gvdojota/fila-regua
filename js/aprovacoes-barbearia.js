@@ -111,7 +111,8 @@
     const existenteIdx = lista.findIndex(
       (s) =>
         s.status === 'pendente' &&
-        normalizar(s.usuario).replace(/^@+/, '') === userLimpo
+        (normalizar(s.usuario).replace(/^@+/, '') === userLimpo ||
+          normalizar(s.barbearia) === normalizar(barbLimpa))
     );
 
     if (existenteIdx !== -1) {
@@ -143,6 +144,50 @@
     lista.unshift(nova);
     salvarSolicitacoes(lista);
     return { ok: true, solicitacao: nova };
+  }
+
+  async function atualizarBarbeiroNoFirestore(item, contaAprovada, expiraEm) {
+    const db = window.NaReguaSync?.db;
+    if (!db) return;
+
+    const userAlvo = normalizar(item.usuario).replace(/^@+/, '');
+    const barbId = normalizar(contaAprovada?.barbeiroId || userAlvo);
+    const payload = {
+      usuario: contaAprovada?.usuario || userAlvo,
+      perfil: 'barbeiro',
+      barbeiroId: barbId,
+      barbearia: contaAprovada?.barbearia || item.barbearia || '',
+      suspensa: false,
+      aprovadoEm: Date.now(),
+      expiraEm
+    };
+
+    // 1. Se já temos o UID na mão, atualiza direto
+    const uidDireto = contaAprovada?.firebaseUid || contaAprovada?.id;
+    if (uidDireto && !String(uidDireto).startsWith('cli-') && !String(uidDireto).startsWith('usr-')) {
+      try {
+        await db.collection('usuarios').doc(String(uidDireto)).set(payload, { merge: true });
+        return;
+      } catch (_) {}
+    }
+
+    // 2. Fallback na nuvem: procura o usuário no Firestore pelo campo `usuario`
+    try {
+      const snapUser = await db.collection('usuarios').where('usuario', '==', userAlvo).limit(1).get();
+      if (!snapUser.empty) {
+        await snapUser.docs[0].ref.set(payload, { merge: true });
+        return;
+      }
+    } catch (_) {}
+
+    // 3. Fallback na nuvem: procura pelo e-mail sombra ou e-mail real
+    try {
+      const emailBusca = userAlvo.includes('@') ? userAlvo : `${userAlvo}@naregua.app`;
+      const snapEmail = await db.collection('usuarios').where('email', '==', emailBusca).limit(1).get();
+      if (!snapEmail.empty) {
+        await snapEmail.docs[0].ref.set(payload, { merge: true });
+      }
+    } catch (_) {}
   }
 
   function aprovarSolicitacao(solicitacaoId) {
@@ -180,11 +225,12 @@
       const atualizadas = contas.map((c) => {
         if (
           c &&
-          (normalizar(c.usuario) === normalizar(item.usuario) ||
-            normalizar(c.email) === normalizar(item.usuario))
+          (normalizar(c.usuario).replace(/^@+/, '') === normalizar(item.usuario).replace(/^@+/, '') ||
+            normalizar(c.email) === normalizar(item.usuario) ||
+            normalizar(c.emailRecuperacao) === normalizar(item.usuario))
         ) {
           alterou = true;
-          const barbId = normalizar(c.barbeiroId || item.usuario);
+          const barbId = normalizar(c.barbeiroId || item.usuario).replace(/^@+/, '');
           contaAprovada = {
             ...c,
             perfil: 'barbeiro',
@@ -203,24 +249,8 @@
         window.NaReguaCorpo.salvarContas(atualizadas);
       }
 
-      const uid = contaAprovada?.firebaseUid || contaAprovada?.id;
-      if (uid && window.NaReguaSync?.db) {
-        window.NaReguaSync.db
-          .collection('usuarios')
-          .doc(String(uid))
-          .set(
-            {
-              email: contaAprovada.email || '',
-              usuario: contaAprovada.usuario || item.usuario,
-              perfil: 'barbeiro',
-              barbeiroId: contaAprovada.barbeiroId || normalizar(item.usuario),
-              barbearia: contaAprovada.barbearia || item.barbearia || '',
-              expiraEm
-            },
-            { merge: true }
-          )
-          .catch(() => {});
-      }
+      // Sempre atualiza no Firestore (nuvem)
+      atualizarBarbeiroNoFirestore(item, contaAprovada, expiraEm);
     } catch (_) {}
 
     return true;

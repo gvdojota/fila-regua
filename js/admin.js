@@ -9,12 +9,44 @@
   let subabaRel = 'assinaturas';  // 'assinaturas' | 'pix' | 'indicacoes'
   let subabaSuporte = 'avisos';   // 'avisos' | 'backup'
 
-  let filtroSyncConta = 'todos';  // 'todos' | 'firebase' | 'local'
+  let filtroSyncConta = 'firebase'; // 'firebase'
   let buscaConta = '';
   let buscaBarbeariaId = '';
   let menuAbertoBarbId = null;
   let menuAbertoContaId = null;
   let barbeiroEditandoId = null;
+
+  function filtrarListaNoDom(listaId, contadorId, prefixoContador, termo) {
+    const ul = document.getElementById(listaId);
+    if (!ul) return;
+
+    const limpo = String(termo || '').trim().toLowerCase();
+    const cpfBusca = D.limparCpf(limpo);
+    const itens = Array.from(ul.querySelectorAll('li[data-busca-texto]'));
+    let visiveis = 0;
+
+    itens.forEach((li) => {
+      if (!limpo) {
+        li.style.display = '';
+        visiveis += 1;
+        return;
+      }
+
+      const texto = String(li.dataset.buscaTexto || '').toLowerCase();
+      const cpfItem = D.limparCpf(li.dataset.buscaCpf || '');
+      const bateTexto = texto.includes(limpo);
+      const bateCpf = cpfBusca.length >= 3 && cpfItem.includes(cpfBusca);
+      const visivel = bateTexto || bateCpf;
+
+      li.style.display = visivel ? '' : 'none';
+      if (visivel) visiveis += 1;
+    });
+
+    const elContador = document.getElementById(contadorId);
+    if (elContador) {
+      elContador.textContent = `${prefixoContador} (${visiveis})`;
+    }
+  }
 
   function renderizarAuditoriaRecente() {
     const logs = D.lerJson(D.CHAVE_AUDITORIA, []);
@@ -49,12 +81,9 @@
     const pendentes = solicitacoes.filter((s) => s.status === 'pendente');
 
     const clientesLista = contas.filter((c) => c && c.perfil === 'cliente');
-    const totalFirebase = contas.filter((c) => D.isContaFirebase(c)).length;
-    const totalLocal = contas.length - totalFirebase;
+    const totalFirebase = contas.length;
 
     const clientesFiltrados = clientesLista.filter((c) => {
-      if (filtroSyncConta === 'firebase' && !D.isContaFirebase(c)) return false;
-      if (filtroSyncConta === 'local' && D.isContaFirebase(c)) return false;
       if (!termo) return true;
       return (
         String(c.nome || '').toLowerCase().includes(termo) ||
@@ -65,8 +94,6 @@
     });
 
     const barbeirosContaFiltrados = barbeiros.filter((b) => {
-      if (filtroSyncConta === 'firebase' && !D.isContaFirebase(b.conta)) return false;
-      if (filtroSyncConta === 'local' && D.isContaFirebase(b.conta)) return false;
       if (!termo) return true;
       return (
         b.id.includes(termo) ||
@@ -101,13 +128,13 @@
           ? `
         <article class="cartao-corpo">
           <h2>Cadastrar Nova Barbearia</h2>
-          <p>O <strong>CPF obrigatório</strong> protege seu app contra contas duplicadas e fraudes no sistema de indicações.</p>
+          <p>O <strong>CPF obrigatório</strong> protege seu app contra contas duplicadas e fraudes no sistema de indicações. A conta é criada directamente no Firebase.</p>
           <form id="formCriarBarbeiroAdmin" class="auth-form" style="margin-top:12px;">
             <label class="auth-campo"><span>Nome da barbearia / barbeiro</span><input type="text" id="novoBarbNome" required placeholder="ex: Barbearia Centro" /></label>
             <label class="auth-campo"><span>CPF do barbeiro (obrigatório)</span><input type="text" id="novoBarbCpf" required inputmode="numeric" placeholder="000.000.000-00" /></label>
             <label class="auth-campo"><span>ID da barbearia</span><input type="text" id="novoBarbId" required placeholder="ex: barb-centro" /></label>
             <label class="auth-campo"><span>E-mail de login</span><input type="email" id="novoBarbEmail" required placeholder="ex: barbearia@email.com" /></label>
-            <label class="auth-campo"><span>Senha inicial</span><input type="text" id="novoBarbSenha" value="123" required /></label>
+            <label class="auth-campo"><span>Senha inicial (mín. 6 caracteres)</span><input type="text" id="novoBarbSenha" value="123456" required /></label>
             <label class="auth-campo">
               <span>Indicado por qual barbearia? (opcional)</span>
               <input
@@ -141,17 +168,15 @@
           <div class="subfiltros-barra" style="margin-top:0;margin-bottom:12px;">
             <input type="search" id="buscaContaAdmin" value="${D.escaparHtml(buscaConta)}" placeholder="${subabaContas === 'clientes' ? 'Buscar cliente...' : 'Buscar barbearia ou ID...'}" style="flex:1;min-width:180px;" />
             <select id="filtroSyncContaAdmin">
-              <option value="todos" ${filtroSyncConta === 'todos' ? 'selected' : ''}>Sync: Todos (${contas.length})</option>
-              <option value="firebase" ${filtroSyncConta === 'firebase' ? 'selected' : ''}>Firebase (${totalFirebase})</option>
-              <option value="local" ${filtroSyncConta === 'local' ? 'selected' : ''}>Só local (${totalLocal})</option>
+              <option value="firebase" selected>Firebase (${totalFirebase})</option>
             </select>
           </div>
 
           ${
             subabaContas === 'clientes'
               ? `
-            <h2>Clientes Cadastrados (${clientesFiltrados.length})</h2>
-            <ul class="painel-lista">
+            <h2 id="contadorClientesAdmin">Clientes Cadastrados (${clientesFiltrados.length})</h2>
+            <ul id="listaClientesAdmin" class="painel-lista">
               ${
                 clientesFiltrados.length
                   ? clientesFiltrados
@@ -159,13 +184,19 @@
                         const menuContaAberto = menuAbertoContaId === c.id;
                         const podeExcluirConta = !D.ehSessaoAtual(c, sessao);
                         const freq = D.obterBarbeariaMaisFrequentada(c, fila, historico);
+                        const buscaTexto = [c.nome, c.email, c.usuario, c.id, freq?.id].filter(Boolean).join(' ');
                         return `
-                    <li class="painel-item" style="position:relative;overflow:visible;z-index:${menuContaAberto ? 50 : 1};">
+                    <li
+                      class="painel-item"
+                      data-busca-texto="${D.escaparHtml(buscaTexto)}"
+                      data-busca-cpf="${D.escaparHtml(D.limparCpf(c.cpf))}"
+                      style="position:relative;overflow:visible;z-index:${menuContaAberto ? 50 : 1};"
+                    >
                       <div class="painel-item-topo" style="align-items:flex-start;gap:8px;">
                         <div style="min-width:0;flex:1;">
                           <strong style="display:block;font-size:1.02rem;color:#fff;">${D.escaparHtml(c.nome || c.usuario || 'Cliente')}</strong>
                           <span style="display:block;font-size:0.84rem;opacity:0.85;margin-top:2px;">
-                            ${freq ? `Mais frequenta: <strong style="color:#facc15;">${D.escaparHtml(freq.id)}</strong>` : 'Sem visitas registradas'}
+                            ${freq ? `Mais frequenta: <strong style="color:#facc15;">${D.escaparHtml(freq.id)}</strong>` : 'Sem visitas registadas'}
                           </span>
                           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                             ${D.badgeSyncFirebase(c)}
@@ -203,7 +234,7 @@
               : `
             <div style="margin-bottom:16px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <h2 style="margin:0;">Pendentes aguardando aprovação</h2>
+                <h2 style="margin:0;">Pendentes a aguardar aprovação</h2>
                 <span class="subfiltro-chip ${pendentes.length ? 'ativo' : ''}">${pendentes.length} pendente(s)</span>
               </div>
               <ul class="painel-lista">
@@ -228,8 +259,8 @@
               </ul>
             </div>
 
-            <h2>Barbearias Cadastradas (${barbeirosContaFiltrados.length})</h2>
-            <ul class="painel-lista">
+            <h2 id="contadorBarbeariasContasAdmin">Barbearias Cadastradas (${barbeirosContaFiltrados.length})</h2>
+            <ul id="listaBarbeariasContasAdmin" class="painel-lista">
               ${
                 barbeirosContaFiltrados.length
                   ? barbeirosContaFiltrados
@@ -239,8 +270,14 @@
                         const val = D.obterStatusValidade(c);
                         const nomeBarbearia = c.barbearia || b.nome || b.id;
                         const nomeResponsavel = c.nome || c.usuario || b.id;
+                        const buscaTexto = [b.id, nomeBarbearia, nomeResponsavel, c.email, c.usuario].filter(Boolean).join(' ');
                         return `
-                    <li class="painel-item" style="position:relative;overflow:visible;z-index:${menuContaAberto ? 50 : 1};${val.alerta ? `border-color:${val.border};` : ''}">
+                    <li
+                      class="painel-item"
+                      data-busca-texto="${D.escaparHtml(buscaTexto)}"
+                      data-busca-cpf="${D.escaparHtml(D.limparCpf(c.cpf))}"
+                      style="position:relative;overflow:visible;z-index:${menuContaAberto ? 50 : 1};${val.alerta ? `border-color:${val.border};` : ''}"
+                    >
                       <div class="painel-item-topo" style="align-items:flex-start;gap:8px;">
                         <div style="min-width:0;flex:1;">
                           <strong style="display:block;font-size:1.02rem;color:#fff;">${D.escaparHtml(nomeBarbearia)}</strong>
@@ -284,7 +321,7 @@
       `
             : `
         <article class="cartao-corpo">
-          <h2>Barbearias & IDs (${barbeirosFiltrados.length}/${barbeiros.length})</h2>
+          <h2 id="contadorBarbeariasAdmin">Barbearias & IDs (${barbeirosFiltrados.length}/${barbeiros.length})</h2>
           <p>Fila total ativa: <strong>${fila.length}</strong> cliente(s).</p>
           <div class="subfiltros-barra" style="margin-top:10px;">
             <input
@@ -295,7 +332,7 @@
               style="flex:1;min-width:180px;"
             />
           </div>
-          <ul class="painel-lista">
+          <ul id="listaBarbeariasAdmin" class="painel-lista">
             ${
               barbeirosFiltrados.length
                 ? barbeirosFiltrados
@@ -308,9 +345,15 @@
                       const menuAberto = menuAbertoBarbId === b.id;
                       const nomeBarbearia = b.conta.barbearia || b.nome || b.id;
                       const nomeResponsavel = b.conta.nome || '';
+                      const buscaTexto = [b.id, nomeBarbearia, nomeResponsavel, b.conta.email, b.conta.usuario].filter(Boolean).join(' ');
 
                       return `
-                  <li class="painel-item" style="position:relative;overflow:visible;z-index:${menuAberto ? 50 : 1};${val.alerta ? `border-color:${val.border};` : ''}">
+                  <li
+                    class="painel-item"
+                    data-busca-texto="${D.escaparHtml(buscaTexto)}"
+                    data-busca-cpf="${D.escaparHtml(D.limparCpf(b.conta.cpf))}"
+                    style="position:relative;overflow:visible;z-index:${menuAberto ? 50 : 1};${val.alerta ? `border-color:${val.border};` : ''}"
+                  >
                     <div class="painel-item-topo" style="align-items:flex-start;gap:8px;">
                       <div style="min-width:0;flex:1;">
                         <strong style="display:block;font-size:1.05rem;font-weight:800;color:#fff;line-height:1.25;">${D.escaparHtml(nomeBarbearia)}</strong>
@@ -395,13 +438,13 @@
           ? `
         <article class="cartao-corpo">
           <h2>PIX / Cobrança das Mensalidades</h2>
-          <p>Defina sua chave PIX e mensagem padrão para cobrar renovações manualmente (sem gateway).</p>
+          <p>Defina a sua chave PIX e mensagem padrão para cobrar renovações manualmente (sem gateway).</p>
           <form id="formPixAdminCobranca" class="auth-form" style="margin-top:12px;">
-            <label class="auth-campo"><span>Sua chave PIX</span><input type="text" id="pixAdminChave" value="${D.escaparHtml(pixAdmin.chave)}" placeholder="CPF, telefone, e-mail ou aleatória" /></label>
+            <label class="auth-campo"><span>A sua chave PIX</span><input type="text" id="pixAdminChave" value="${D.escaparHtml(pixAdmin.chave)}" placeholder="CPF, telefone, e-mail ou aleatória" /></label>
             <label class="auth-campo"><span>Valor padrão da mensalidade (R$)</span><input type="text" id="pixAdminValor" value="${D.escaparHtml(pixAdmin.valorMensalidade)}" placeholder="ex: 35,00" /></label>
             <label class="auth-campo"><span>Mensagem pronta de cobrança</span><textarea id="pixAdminMsg" rows="3" class="pix-copia-cola">${D.escaparHtml(pixAdmin.mensagem)}</textarea></label>
             <div class="conta-linha-dupla">
-              <button type="submit" class="auth-submit">Salvar cobrança</button>
+              <button type="submit" class="auth-submit">Guardar cobrança</button>
               <button type="button" id="btnCopiarMsgCobranca" class="auth-aba">Copiar mensagem</button>
             </div>
           </form>
@@ -411,7 +454,7 @@
             ? `
         <article class="cartao-corpo">
           <h2>Indicações (2 CPFs novos = +30 dias)</h2>
-          <p>A aprovação é <strong>manual</strong>: confira os indicados e clique em aprovar para liberar +30 dias grátis.</p>
+          <p>A aprovação é <strong>manual</strong>: confira os indicados e clique em aprovar para libertar +30 dias grátis.</p>
           <ul class="painel-lista">
             ${
               indicacoes.length
@@ -431,7 +474,7 @@
                       ind.prontoParaBonus
                         ? `
                       <div style="margin-top:8px;">
-                        <button type="button" class="btn-chamar" data-aprovar-bonus="${D.escaparHtml(ind.barbeiroId)}">Aprovar e liberar +30d</button>
+                        <button type="button" class="btn-chamar" data-aprovar-bonus="${D.escaparHtml(ind.barbeiroId)}">Aprovar e libertar +30d</button>
                       </div>
                     `
                         : ''
@@ -450,7 +493,7 @@
           <h2>Barbeiros & Assinaturas</h2>
           <div class="admin-metricas">
             <div class="admin-metrica"><strong>${ativas}</strong><span>Ativas</span></div>
-            <div class="admin-metrica"><strong>${vencendo}</strong><span>Vencendo (≤5d)</span></div>
+            <div class="admin-metrica"><strong>${vencendo}</strong><span>A vencer (≤5d)</span></div>
             <div class="admin-metrica"><strong>${vencidas}</strong><span>Vencidas/Bloq.</span></div>
           </div>
           <ul class="painel-lista">
@@ -506,7 +549,7 @@
           ? `
         <article class="cartao-corpo">
           <h2>Backup & Limpeza</h2>
-          <p>Exporte todos os dados em JSON ou restaure um backup anterior.</p>
+          <p>Exporte todos os dados em JSON ou restaure uma cópia de segurança anterior.</p>
           ${backupMeta?.ultimaRestauracao ? `<p style="font-size:0.84rem;margin-top:6px;">Última restauração: <strong>${new Date(backupMeta.ultimaRestauracao).toLocaleString('pt-BR')}</strong></p>` : ''}
           <div class="conta-linha-dupla" style="margin-top:12px;">
             <button type="button" id="btnExportarBackupJson" class="auth-submit">Exportar JSON</button>
@@ -515,7 +558,8 @@
               <input type="file" id="inputImportarBackupJson" accept="application/json,.json" style="display:none;" />
             </label>
           </div>
-          <div style="margin-top:14px;">
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+            <button type="button" id="btnPurgarContasLocais" class="btn-acao-sm btn-editar">Purgar contas locais (sem Firebase)</button>
             <button type="button" id="btnLimparFilasFantasmas" class="btn-perigo-conta">Limpar todas as filas de teste</button>
           </div>
           <div id="feedbackBackupAdmin" class="auth-erro" style="color:#4ade80;margin-top:10px;"></div>
@@ -525,10 +569,10 @@
           : `
         <article class="cartao-corpo">
           <h2>Disparar Aviso Geral</h2>
-          <p>Envie um aviso para todos os barbeiros e clientes no app.</p>
+          <p>Envie um aviso para todos os barbeiros e clientes na aplicação.</p>
           <form id="formAvisoGeralAdmin" class="auth-form" style="margin-top:10px;">
             <label class="auth-campo"><span>Título</span><input type="text" id="avisoGeralTitulo" required placeholder="ex: Atualização no Na Régua" /></label>
-            <label class="auth-campo"><span>Mensagem</span><input type="text" id="avisoGeralMsg" required placeholder="Digite o aviso..." /></label>
+            <label class="auth-campo"><span>Mensagem</span><input type="text" id="avisoGeralMsg" required placeholder="Escreva o aviso..." /></label>
             <button type="submit" class="auth-submit">Enviar aviso geral</button>
           </form>
         </article>
@@ -549,7 +593,7 @@
                 `
                     )
                     .join('')
-                : '<li class="painel-item"><span>Nenhum chamado registrado.</span></li>'
+                : '<li class="painel-item"><span>Nenhum chamado registado.</span></li>'
             }
           </ul>
         </article>
@@ -563,7 +607,9 @@
     const sessao = window.NaReguaCorpo?.obterSessao?.();
     if (!sec || !sessao || sessao.perfil !== 'admin') return;
 
-    const contas = (window.NaReguaCorpo?.lerContas?.() || []).map((c) => D.garantirValidadeBarbeiro(c));
+    const contas = (window.NaReguaCorpo?.lerContas?.() || [])
+      .map((c) => D.garantirValidadeBarbeiro(c))
+      .filter((c) => D.isContaFirebase(c));
     const barbeiros = D.obterBarbeiros(contas);
     const fila = D.lerJson(D.CHAVE_FILA, []);
 
@@ -584,7 +630,7 @@
           valorMensalidade: document.getElementById('pixAdminValor')?.value.trim() || '29,99',
           mensagem: document.getElementById('pixAdminMsg')?.value.trim() || ''
         });
-        alert('Dados de cobrança PIX salvos!');
+        alert('Dados de cobrança PIX guardados!');
       });
 
       document.getElementById('btnCopiarMsgCobranca')?.addEventListener('click', async () => {
@@ -632,7 +678,7 @@
       sec.querySelectorAll('[data-aprovar-bonus]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const id = D.normalizarId(btn.dataset.aprovarBonus);
-          if (!window.confirm(`Aprovar prêmio de indicação e liberar +30 dias grátis para ${id}?`)) return;
+          if (!window.confirm(`Aprovar prémio de indicação e libertar +30 dias grátis para ${id}?`)) return;
           const ok = window.NaReguaIndicacoes?.aprovarBonus30Dias?.(id);
           if (!ok) return;
           const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((c) =>
@@ -641,7 +687,7 @@
               : c
           );
           window.NaReguaCorpo?.salvarContas?.(atual);
-          D.registrarAuditoria('bonus', `Bônus +30d aprovado para ${id}`);
+          D.registrarAuditoria('bonus', `Bónus +30d aprovado para ${id}`);
           renderizarAdmin();
         });
       });
@@ -715,7 +761,7 @@
             const fb = document.getElementById('feedbackBackupAdmin');
             if (fb) {
               fb.style.color = ok ? '#4ade80' : '#f87171';
-              fb.textContent = ok ? 'Backup restaurado!' : 'Arquivo inválido.';
+              fb.textContent = ok ? 'Backup restaurado!' : 'Ficheiro inválido.';
             }
             renderizarAdmin();
           } catch (_) {}
@@ -723,8 +769,16 @@
         reader.readAsText(file);
       });
 
+      document.getElementById('btnPurgarContasLocais')?.addEventListener('click', () => {
+        if (!window.confirm('Remover todas as contas sem vínculo no Firebase?')) return;
+        const removidas = D.limparContasSemFirebase();
+        const fb = document.getElementById('feedbackBackupAdmin');
+        if (fb) fb.textContent = `${removidas} conta(s) local(is) removida(s).`;
+        renderizarAdmin();
+      });
+
       document.getElementById('btnLimparFilasFantasmas')?.addEventListener('click', () => {
-        if (!window.confirm('Tem certeza? Isso vai limpar todas as filas abertas.')) return;
+        if (!window.confirm('Tem a certeza? Isto vai limpar todas as filas abertas.')) return;
         if (!window.confirm('Confirmação final: deseja mesmo zerar as filas de teste agora?')) return;
         D.salvarJson(D.CHAVE_FILA, []);
         D.registrarAuditoria('limpeza', 'Todas as filas ativas foram zeradas');
@@ -739,6 +793,8 @@
     sec.querySelectorAll('[data-adm-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         subabaAdmin = btn.dataset.admSub || 'barbearias';
+        buscaBarbeariaId = '';
+        buscaConta = '';
         menuAbertoBarbId = null;
         menuAbertoContaId = null;
         renderizarAdmin();
@@ -748,6 +804,7 @@
     sec.querySelectorAll('[data-contas-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         subabaContas = btn.dataset.contasSub || 'clientes';
+        buscaConta = '';
         menuAbertoContaId = null;
         renderizarAdmin();
       });
@@ -773,18 +830,35 @@
 
     document.getElementById('buscaBarbeariaIdAdmin')?.addEventListener('input', (ev) => {
       buscaBarbeariaId = ev.target.value;
-      menuAbertoBarbId = null;
-      renderizarAdmin();
+      filtrarListaNoDom(
+        'listaBarbeariasAdmin',
+        'contadorBarbeariasAdmin',
+        `Barbearias & IDs`,
+        buscaBarbeariaId
+      );
     });
 
     document.getElementById('buscaContaAdmin')?.addEventListener('input', (ev) => {
       buscaConta = ev.target.value;
-      menuAbertoContaId = null;
-      renderizarAdmin();
+      if (subabaContas === 'clientes') {
+        filtrarListaNoDom(
+          'listaClientesAdmin',
+          'contadorClientesAdmin',
+          'Clientes Cadastrados',
+          buscaConta
+        );
+      } else {
+        filtrarListaNoDom(
+          'listaBarbeariasContasAdmin',
+          'contadorBarbeariasContasAdmin',
+          'Barbearias Cadastradas',
+          buscaConta
+        );
+      }
     });
 
-    document.getElementById('filtroSyncContaAdmin')?.addEventListener('change', (ev) => {
-      filtroSyncConta = ev.target.value;
+    document.getElementById('filtroSyncContaAdmin')?.addEventListener('change', () => {
+      filtroSyncConta = 'firebase';
       menuAbertoContaId = null;
       renderizarAdmin();
     });
@@ -832,7 +906,7 @@
       });
     });
 
-    document.getElementById('formCriarBarbeiroAdmin')?.addEventListener('submit', (ev) => {
+    document.getElementById('formCriarBarbeiroAdmin')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const nome = document.getElementById('novoBarbNome')?.value.trim();
       const cpfRaw = document.getElementById('novoBarbCpf')?.value.trim();
@@ -840,12 +914,14 @@
       const barbId = D.normalizarId(document.getElementById('novoBarbId')?.value);
       const email = String(document.getElementById('novoBarbEmail')?.value || '').trim().toLowerCase();
       const usuario = email;
-      const senha = document.getElementById('novoBarbSenha')?.value || '123';
+      const senha = document.getElementById('novoBarbSenha')?.value || '';
       const indicadorId = D.normalizarId(document.getElementById('novoBarbIndicador')?.value);
       const erroEl = document.getElementById('erroNovaBarbAdmin');
 
-      if (!nome || !barbId || !email || cpfLimpo.length !== 11) {
-        if (erroEl) erroEl.textContent = 'Preencha todos os campos, um e-mail válido e um CPF com 11 dígitos.';
+      if (!nome || !barbId || !email || cpfLimpo.length !== 11 || senha.length < 6) {
+        if (erroEl) {
+          erroEl.textContent = 'Preencha todos os campos, CPF com 11 dígitos e senha com pelo menos 6 caracteres.';
+        }
         return;
       }
 
@@ -866,41 +942,56 @@
         return;
       }
 
-      const agora = Date.now();
-      atual.push({
-        id: `usr-${agora}`,
-        nome,
-        barbearia: nome,
-        cpf: cpfLimpo,
-        email,
-        usuario,
-        senha,
-        perfil: 'barbeiro',
-        barbeiroId: barbId,
-        syncFirebase: false,
-        firebaseUid: null,
-        criadoEm: agora,
-        expiraEm: agora + D.DIAS_VALIDADE * D.MS_DIA,
-        bloqueadaManual: false,
-        suspensa: false
-      });
-      window.NaReguaCorpo?.salvarContas?.(atual);
-      window.NaReguaCorpo?.definirStatusLoja?.(barbId, true);
-      D.registrarAuditoria('criacao', `Barbearia ${nome} (${barbId}) criada`);
+      try {
+        if (!window.NaReguaFirebaseGuard?.criarBarbeiroApenasFirebase) {
+          throw new Error('Módulo firebase-contas-guard.js não carregado.');
+        }
 
-      if (indicadorId) {
-        const indConta = atual.find((c) => D.normalizarId(c.barbeiroId || c.id) === indicadorId);
-        window.NaReguaIndicacoes?.registrarIndicacao?.({
-          indicadorId,
-          indicadorCpf: indConta?.cpf || '',
-          indicadoId: barbId,
-          indicadoNome: nome,
-          indicadoCpf: cpfLimpo
+        const criado = await window.NaReguaFirebaseGuard.criarBarbeiroApenasFirebase({
+          email,
+          senha,
+          nome,
+          barbeiroId: barbId,
+          cpf: cpfLimpo
         });
-      }
 
-      subabaAdmin = 'barbearias';
-      renderizarAdmin();
+        const agora = Date.now();
+        atual.push({
+          id: criado.uid,
+          nome,
+          barbearia: nome,
+          cpf: cpfLimpo,
+          email,
+          usuario,
+          perfil: 'barbeiro',
+          barbeiroId: barbId,
+          syncFirebase: true,
+          firebaseUid: criado.uid,
+          criadoEm: agora,
+          expiraEm: agora + D.DIAS_VALIDADE * D.MS_DIA,
+          bloqueadaManual: false,
+          suspensa: false
+        });
+        window.NaReguaCorpo?.salvarContas?.(atual);
+        window.NaReguaCorpo?.definirStatusLoja?.(barbId, true);
+        D.registrarAuditoria('criacao', `Barbearia ${nome} (${barbId}) criada no Firebase`);
+
+        if (indicadorId) {
+          const indConta = atual.find((c) => D.normalizarId(c.barbeiroId || c.id) === indicadorId);
+          window.NaReguaIndicacoes?.registrarIndicacao?.({
+            indicadorId,
+            indicadorCpf: indConta?.cpf || '',
+            indicadoId: barbId,
+            indicadoNome: nome,
+            indicadoCpf: cpfLimpo
+          });
+        }
+
+        subabaAdmin = 'barbearias';
+        renderizarAdmin();
+      } catch (err) {
+        if (erroEl) erroEl.textContent = err?.message || 'Erro ao criar barbearia no Firebase.';
+      }
     });
 
     sec.querySelectorAll('[data-copiar-url-barb]').forEach((btn) => {
@@ -974,14 +1065,14 @@
         const id = btn.dataset.admResetSenha;
         menuAbertoBarbId = null;
         menuAbertoContaId = null;
-        const nova = window.prompt('Digite a nova senha para esta conta:');
+        const nova = window.prompt('Escreva a nova palavra-passe para esta conta:');
         if (!nova || !nova.trim()) return;
         const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((c) =>
           String(c.id) === String(id) ? { ...c, senha: nova.trim() } : c
         );
         window.NaReguaCorpo?.salvarContas?.(atual);
-        D.registrarAuditoria('senha', `Senha alterada para conta ${id}`);
-        alert('Senha atualizada!');
+        D.registrarAuditoria('senha', `Palavra-passe alterada para conta ${id}`);
+        alert('Palavra-passe atualizada!');
         renderizarAdmin();
       });
     });
@@ -994,7 +1085,7 @@
         menuAbertoContaId = null;
         if (!alvo) return;
         if (D.ehSessaoAtual(alvo, sessao)) {
-          alert('Você não pode excluir a conta da sessão ativa.');
+          alert('Não pode excluir a conta da sessão ativa.');
           return;
         }
         if (!window.confirm(`Excluir a conta "${alvo.nome || alvo.email || alvo.usuario}"?`)) return;

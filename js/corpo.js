@@ -3,6 +3,71 @@
   const M = window.NaReguaCorpoModais;
   if (!D || !M) return;
 
+  let unsubscribePerfil = null;
+
+  function pararEscutaPerfil() {
+    if (typeof unsubscribePerfil === 'function') {
+      unsubscribePerfil();
+      unsubscribePerfil = null;
+    }
+  }
+
+  function escutarPerfilNaNuvem(uid) {
+    pararEscutaPerfil();
+    const db = window.NaReguaSync?.db;
+    if (!db || !uid) return;
+
+    unsubscribePerfil = db.collection('usuarios').doc(uid).onSnapshot(
+      (doc) => {
+        if (!doc.exists) return;
+        const dados = doc.data() || {};
+        const sessaoAtual = D.obterSessao();
+        if (!sessaoAtual || sessaoAtual.visitante) return;
+
+        const ehAdmin = uid === D.ADMIN_UID_FIREBASE;
+        const perfilNuvem = ehAdmin
+          ? 'admin'
+          : String(dados.perfil || sessaoAtual.perfil || 'cliente').trim().toLowerCase();
+
+        const usuarioNuvem = D.normalizarUsuario(dados.usuario || sessaoAtual.usuario);
+        const barbeiroIdNuvem =
+          perfilNuvem === 'barbeiro'
+            ? D.normalizarUsuario(dados.barbeiroId || usuarioNuvem || uid)
+            : null;
+
+        const mudou =
+          sessaoAtual.perfil !== perfilNuvem ||
+          sessaoAtual.barbeiroId !== barbeiroIdNuvem ||
+          sessaoAtual.nome !== (dados.nome || sessaoAtual.nome) ||
+          sessaoAtual.whatsapp !== (dados.whatsapp || sessaoAtual.whatsapp) ||
+          sessaoAtual.cpf !== (dados.cpf || sessaoAtual.cpf) ||
+          sessaoAtual.emailRecuperacao !== (dados.emailRecuperacao || sessaoAtual.emailRecuperacao);
+
+        if (!mudou) return;
+
+        const contaAtualizada = D.removerSenhaDaConta({
+          ...sessaoAtual,
+          ...dados,
+          id: uid,
+          firebaseUid: uid,
+          syncFirebase: true,
+          usuario: usuarioNuvem,
+          perfil: perfilNuvem,
+          barbeiroId: barbeiroIdNuvem
+        });
+
+        D.espelharContaAutenticadaNoEstado(
+          { uid, email: contaAtualizada.email, displayName: contaAtualizada.nome },
+          contaAtualizada
+        );
+        definirSessao(contaAtualizada, { syncAuth: false });
+      },
+      () => {
+        // Silencioso caso não haja rede no momento
+      }
+    );
+  }
+
   function garantirEstruturaCorpo() {
     const main = document.getElementById('corpoApp') || document.getElementById('slot-corpo');
     if (!main) return null;
@@ -23,10 +88,10 @@
           <div id="camposCadastro" class="auth-form oculto">
             <label class="auth-campo"><span>Nome completo</span><input type="text" id="authNome" autocomplete="name" placeholder="Seu nome completo" /></label>
             <label class="auth-campo"><span>WhatsApp</span><input type="tel" id="authWhatsapp" autocomplete="tel" placeholder="(21) 99999-9999" /></label>
-            <label class="auth-campo"><span>E-mail</span><input type="email" id="authEmail" required autocomplete="email" placeholder="voce@email.com" /></label>
+            <label class="auth-campo"><span>E-mail (para recuperação)</span><input type="email" id="authEmail" required autocomplete="email" placeholder="voce@email.com" /></label>
             <label class="auth-campo"><span>CPF (opcional)</span><input type="text" id="authCpf" inputmode="numeric" placeholder="000.000.000-00" /></label>
           </div>
-          <label class="auth-campo"><span>E-mail ou utilizador</span><input type="text" id="authUsuario" autocomplete="username" required placeholder="ex: gustavodavijj@gmail.com" /></label>
+          <label class="auth-campo"><span id="labelAuthUsuario">Usuário</span><input type="text" id="authUsuario" autocomplete="username" required placeholder="ex: joaosilva" /></label>
           <label class="auth-campo">
             <span>Senha</span>
             <div class="auth-senha-wrap">
@@ -66,8 +131,13 @@
 
   function definirSessao(sessao, opts = {}) {
     const syncAuth = opts.syncAuth !== false;
-    if (sessao) D.salvarJson(D.chaves.sessaoAtiva, D.removerSenhaDaConta(sessao));
-    else {
+    if (sessao) {
+      D.salvarJson(D.chaves.sessaoAtiva, D.removerSenhaDaConta(sessao));
+      if (!sessao.visitante && sessao.firebaseUid) {
+        escutarPerfilNaNuvem(sessao.firebaseUid);
+      }
+    } else {
+      pararEscutaPerfil();
       try {
         localStorage.removeItem(D.chaves.sessaoAtiva);
         const auth = D.obterAuthFirebase();
@@ -107,7 +177,6 @@
     const submitBtn = document.getElementById('authSubmit');
     const erroEl = document.getElementById('authErro');
     const usuarioInputEl = document.getElementById('authUsuario');
-    const usuarioLabel = usuarioInputEl?.closest('.auth-campo');
     const senhaInputEl = document.getElementById('authSenha');
 
     const emailInputCadastro = document.getElementById('authEmail');
@@ -122,10 +191,8 @@
         camposCadastro?.classList.toggle('oculto', !ehCadastro);
         btnEsqueci?.classList.toggle('oculto', ehCadastro);
 
-        if (usuarioLabel) usuarioLabel.classList.toggle('oculto', ehCadastro);
         if (usuarioInputEl) {
-          usuarioInputEl.required = !ehCadastro;
-          if (ehCadastro) usuarioInputEl.value = '';
+          usuarioInputEl.required = true;
           usuarioInputEl.autocomplete = ehCadastro ? 'off' : 'username';
         }
         if (senhaInputEl) {
@@ -161,19 +228,18 @@
       ev.preventDefault();
       const nome = document.getElementById('authNome')?.value.trim() || '';
       const whatsapp = document.getElementById('authWhatsapp')?.value.trim() || '';
-      const email = D.normalizarEmail(document.getElementById('authEmail')?.value);
+      const emailRecuperacao = D.normalizarEmail(document.getElementById('authEmail')?.value);
       const cpf = document.getElementById('authCpf')?.value.trim() || '';
-      const usuarioInput =
-        modo === 'cadastro'
-          ? (email ? email.split('@')[0] : '')
-          : (document.getElementById('authUsuario')?.value.trim() || '');
+      const cpfDigitos = cpf.replace(/\D/g, '');
+      const usuarioInput = document.getElementById('authUsuario')?.value.trim() || '';
       const usuario = D.normalizarUsuario(usuarioInput);
       const senha = String(document.getElementById('authSenha')?.value || '').trim();
       const contas = D.lerContas();
       const auth = D.obterAuthFirebase();
+      const db = window.NaReguaSync?.db;
 
       if (modo === 'login' && (!usuarioInput || !senha)) {
-        if (erroEl) erroEl.textContent = 'Preencha e-mail/utilizador e senha.';
+        if (erroEl) erroEl.textContent = 'Preencha usuário e senha.';
         return;
       }
 
@@ -186,28 +252,37 @@
           if (erroEl) erroEl.textContent = 'Informe o seu nome completo para criar conta.';
           return;
         }
-        if (!email) {
-          if (erroEl) erroEl.textContent = 'Informe um e-mail válido para criar conta e recuperar a senha.';
+        if (!usuario || usuario.length < 3) {
+          if (erroEl) erroEl.textContent = 'Escolha um usuário com pelo menos 3 caracteres (sem espaços).';
+          return;
+        }
+        if (!emailRecuperacao) {
+          if (erroEl) erroEl.textContent = 'Informe um e-mail válido para recuperação de senha.';
           return;
         }
         if (senha.length < 6) {
-          if (erroEl) erroEl.textContent = 'A senha precisa ter pelo menos 6 caracteres (padrão Firebase).';
+          if (erroEl) erroEl.textContent = 'A senha precisa ter pelo menos 6 caracteres.';
           return;
         }
-        if (usuario && contas.some((c) => D.contaBateUsuario(c, usuario))) {
-          if (erroEl) erroEl.textContent = 'Esse utilizador já existe.';
+        if (contas.some((c) => D.contaBateUsuario(c, usuario))) {
+          if (erroEl) erroEl.textContent = 'Esse usuário já existe. Escolha outro.';
+          return;
+        }
+        if (cpfDigitos && contas.some((c) => String(c.cpf || '').replace(/\D/g, '') === cpfDigitos)) {
+          if (erroEl) erroEl.textContent = 'Já existe uma conta cadastrada com este CPF.';
           return;
         }
 
+        const emailAuth = D.usuarioParaEmailLogin(usuario);
         let uid = null;
         try {
-          const cred = await auth.createUserWithEmailAndPassword(email, senha);
+          const cred = await auth.createUserWithEmailAndPassword(emailAuth, senha);
           uid = cred?.user?.uid || null;
         } catch (err) {
           if (erroEl) {
             erroEl.textContent =
               err?.code === 'auth/email-already-in-use'
-                ? 'Esse e-mail já está registado no Firebase.'
+                ? 'Esse usuário já está em uso. Escolha outro.'
                 : 'Erro ao criar conta no Firebase. Tente novamente.';
           }
           return;
@@ -219,31 +294,43 @@
           syncFirebase: Boolean(uid),
           nome,
           whatsapp,
-          email,
+          email: emailAuth,
+          emailRecuperacao,
           cpf,
-          usuario: usuario || D.normalizarUsuario(email.split('@')[0]),
+          usuario,
           perfil: 'cliente',
-          barbeiroId: null
+          barbeiroId: null,
+          criadoEm: Date.now()
         };
+
+        // Grava diretamente no Firestore (nuvem)
+        if (uid && db) {
+          try {
+            await db.collection('usuarios').doc(uid).set(novaConta, { merge: true });
+          } catch (_) {}
+        }
+
         contas.push(novaConta);
         D.salvarContas(contas);
         if (uid) {
-          D.espelharContaAutenticadaNoEstado({ uid, email, displayName: nome }, novaConta);
+          D.espelharContaAutenticadaNoEstado({ uid, email: emailAuth, displayName: nome }, novaConta);
         }
         if (erroEl) erroEl.textContent = '';
         definirSessao(D.removerSenhaDaConta({ ...novaConta }));
         return;
       }
 
+      // ===== LOGIN (nuvem primeiro) =====
       const contaExistente = contas.find(
         (c) =>
           (usuario && D.contaBateUsuario(c, usuario)) ||
-          (c.email && String(c.email).toLowerCase() === usuarioInput.toLowerCase())
+          (c.email && String(c.email).toLowerCase() === usuarioInput.toLowerCase()) ||
+          (c.emailRecuperacao && String(c.emailRecuperacao).toLowerCase() === usuarioInput.toLowerCase())
       );
 
-      const emailLogin = usuarioInput.includes('@')
-        ? usuarioInput.toLowerCase()
-        : D.normalizarEmail(contaExistente?.email);
+      const emailLogin = contaExistente?.email
+        ? D.normalizarEmail(contaExistente.email)
+        : D.usuarioParaEmailLogin(usuarioInput);
 
       let cred = null;
       let logouNoFirebase = false;
@@ -264,7 +351,7 @@
           String(contaExistente.senha).trim() === senha;
 
         if (!senhaLocalOk) {
-          if (erroEl) erroEl.textContent = 'E-mail ou senha inválidos.';
+          if (erroEl) erroEl.textContent = 'Usuário ou senha inválidos.';
           return;
         }
       }
@@ -272,26 +359,39 @@
       const uidFirebase = cred?.user?.uid || contaExistente?.firebaseUid || null;
       const ehAdmin = uidFirebase === D.ADMIN_UID_FIREBASE;
 
-      let perfilFirestore = null;
-      if (logouNoFirebase && uidFirebase && window.NaReguaSync?.db) {
+      let dadosFirestore = null;
+      if (logouNoFirebase && uidFirebase && db) {
         try {
-          const docUser = await window.NaReguaSync.db.collection('usuarios').doc(uidFirebase).get();
-          if (docUser.exists && docUser.data()?.perfil) {
-            perfilFirestore = String(docUser.data().perfil).trim().toLowerCase();
+          const docUser = await db.collection('usuarios').doc(uidFirebase).get();
+          if (docUser.exists) {
+            dadosFirestore = docUser.data() || null;
           }
         } catch (_) {}
       }
 
-      const contaFinal = contaExistente || {
+      const perfilFirestore = dadosFirestore?.perfil
+        ? String(dadosFirestore.perfil).trim().toLowerCase()
+        : null;
+
+      const contaBase = contaExistente || {
         id: uidFirebase || `usr-${Date.now()}`,
         nome: ehAdmin ? 'Admin Master' : emailLogin.split('@')[0],
         usuario: D.normalizarUsuario(emailLogin.split('@')[0]),
         email: emailLogin,
-        perfil: ehAdmin ? 'admin' : (perfilFirestore || 'cliente'),
-        barbeiroId: perfilFirestore === 'barbeiro' ? D.normalizarUsuario(emailLogin.split('@')[0]) : null
+        perfil: ehAdmin ? 'admin' : 'cliente',
+        barbeiroId: null
       };
 
-      const perfilFinal = ehAdmin ? 'admin' : (perfilFirestore || contaFinal.perfil || 'cliente');
+      const contaFinal = {
+        ...contaBase,
+        ...(dadosFirestore || {}),
+        id: uidFirebase || contaBase.id,
+        firebaseUid: uidFirebase || null
+      };
+
+      const perfilFinal = ehAdmin
+        ? 'admin'
+        : (perfilFirestore || contaFinal.perfil || 'cliente');
 
       if (perfilFinal === 'barbeiro') {
         const val = D.normalizarContaValidade(contaFinal);
@@ -315,13 +415,17 @@
           nome: contaFinal.nome,
           whatsapp: contaFinal.whatsapp || '',
           email: contaFinal.email || emailLogin,
+          emailRecuperacao: contaFinal.emailRecuperacao || '',
           cpf: contaFinal.cpf || '',
           foto: contaFinal.foto || null,
           usuario: D.normalizarUsuario(contaFinal.usuario) || usuario,
           perfil: perfilFinal,
           syncFirebase: logouNoFirebase || Boolean(contaFinal.syncFirebase || contaFinal.firebaseUid),
           firebaseUid: uidFirebase || null,
-          barbeiroId: perfilFinal === 'barbeiro' ? (contaFinal.barbeiroId || contaFinal.id) : null
+          barbeiroId:
+            perfilFinal === 'barbeiro'
+              ? D.normalizarUsuario(contaFinal.barbeiroId || contaFinal.usuario || contaFinal.id)
+              : null
         })
       );
     });
@@ -365,12 +469,14 @@
     const user = ev?.detail?.user;
     const sessao = D.obterSessao();
     if (!user) {
+      pararEscutaPerfil();
       if (sessao && !sessao.visitante) {
         definirSessao(null, { syncAuth: false });
       }
       return;
     }
 
+    escutarPerfilNaNuvem(user.uid);
     const espelhada = D.espelharContaAutenticadaNoEstado(user, sessao || {});
     if (espelhada && (!sessao || sessao.visitante || sessao.email !== espelhada.email)) {
       definirSessao(D.removerSenhaDaConta(espelhada), { syncAuth: false });

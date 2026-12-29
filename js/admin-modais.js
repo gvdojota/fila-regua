@@ -1,356 +1,419 @@
 (function () {
-  const CHAVE_FILA = window.NaReguaConfig?.chaves?.fila || 'naregua_fila_v2';
-  const CHAVE_HISTORICO = 'naregua_historico_barbeiro_v2';
-  const CHAVE_PIX_ADMIN = 'naregua_pix_cobranca_admin_v1';
-  const CHAVE_SUPORTE = 'naregua_suporte_admin_v2';
-  const CHAVE_BACKUP_META = 'naregua_backup_meta_v2';
-  const CHAVE_EXCLUIDAS = 'naregua_contas_excluidas_v1';
-  const CHAVE_AUDITORIA = 'naregua_admin_auditoria_v1';
-  const CHAVE_CADEIRAS = 'naregua_cadeiras_v1';
-  const URL_API_EXCLUIR = 'https://na-regua-pix-api-v1.vercel.app/api/excluir-usuario';
+  const D = window.NaReguaAdminDados;
+  if (!D) return;
 
-  const DIAS_VALIDADE = 30;
-  const MS_DIA = 24 * 60 * 60 * 1000;
-  const ALERTA_DIAS = 5;
-
-  function lerJson(chave, fallback) {
-    try {
-      const raw = localStorage.getItem(chave);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (_) {
-      return fallback;
+  function abrirModalCadeiras(barbId, barbNome) {
+    const id = D.normalizarId(barbId);
+    if (!id) return;
+    let backdrop = document.getElementById('modalCadeirasAdmin');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalCadeirasAdmin';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
     }
-  }
 
-  function salvarJson(chave, valor) {
-    try {
-      localStorage.setItem(chave, JSON.stringify(valor));
-    } catch (_) {}
-  }
+    const fechar = () => backdrop.classList.add('oculto');
 
-  function normalizarId(v) {
-    return String(v || '').trim().toLowerCase();
-  }
+    const renderizarModal = () => {
+      const cadeiras = D.obterCadeirasBarbearia(id);
+      backdrop.innerHTML = `
+        <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Cadeiras da barbearia">
+          <div class="modal-conta-topo">
+            <h2>Cadeiras · ${D.escaparHtml(barbNome || id)}</h2>
+            <button type="button" id="btnFecharCadX" class="btn-acao-sm btn-editar">✕</button>
+          </div>
+          <p style="font-size:0.84rem;opacity:0.85;margin-top:4px;">
+            Cadastre quantas cadeiras esta barbearia tiver. Elas aparecerão no Check-in apenas como <strong>Cadeira</strong>.
+          </p>
+          <form id="formNovaCadeiraAdmin" class="auth-form" style="margin-top:10px;">
+            <label class="auth-campo">
+              <span>Nome da cadeira / profissional</span>
+              <input type="text" id="inputNomeCadeiraAdmin" required placeholder="ex: Cadeira 1 · João" />
+            </label>
+            <button type="submit" class="auth-submit">Adicionar cadeira</button>
+          </form>
 
-  function escaparHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
+          <ul class="painel-lista" style="margin-top:14px;">
+            ${
+              cadeiras.length
+                ? cadeiras
+                    .map(
+                      (c) => `
+                  <li class="painel-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div>
+                      <strong>${D.escaparHtml(c.nome)}</strong>
+                      <span style="display:block;font-size:0.78rem;color:${c.ativa ? '#4ade80' : '#f87171'};">
+                        ${c.ativa ? 'Ativa no Check-in' : 'Desativada'}
+                      </span>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn-acao-sm btn-editar" data-toggle-cad="${D.escaparHtml(c.id)}">
+                        ${c.ativa ? 'Desativar' : 'Ativar'}
+                      </button>
+                      <button type="button" class="btn-acao-sm btn-remover" data-del-cad="${D.escaparHtml(c.id)}">
+                        Excluir
+                      </button>
+                    </div>
+                  </li>
+                `
+                    )
+                    .join('')
+                : '<li class="painel-item"><span>Nenhuma cadeira cadastrada ainda (usará a cadeira padrão da barbearia).</span></li>'
+            }
+          </ul>
+          <div class="conta-acoes-stack" style="margin-top:14px;">
+            <button type="button" id="btnFecharCad" class="auth-aba">Fechar</button>
+          </div>
+        </div>
+      `;
 
-  function limparCpf(v) {
-    return String(v || '').replace(/\D/g, '');
-  }
+      backdrop.querySelector('#btnFecharCadX')?.addEventListener('click', fechar);
+      backdrop.querySelector('#btnFecharCad')?.addEventListener('click', fechar);
 
-  function formatarCpf(v) {
-    const d = limparCpf(v).slice(0, 11);
-    if (d.length !== 11) return String(v || 'Não informado');
-    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
-  }
-
-  function lerMapaCadeiras() {
-    const mapa = lerJson(CHAVE_CADEIRAS, {});
-    return mapa && typeof mapa === 'object' ? mapa : {};
-  }
-
-  function salvarMapaCadeiras(mapa) {
-    salvarJson(CHAVE_CADEIRAS, mapa && typeof mapa === 'object' ? mapa : {});
-    document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
-  }
-
-  function obterCadeirasBarbearia(barbeiroId) {
-    const id = normalizarId(barbeiroId);
-    if (!id) return [];
-    const mapa = lerMapaCadeiras();
-    const lista = Array.isArray(mapa[id]) ? mapa[id] : [];
-    return lista.map((c) => ({
-      id: String(c.id || '').trim(),
-      nome: String(c.nome || 'Cadeira').trim(),
-      ativa: c.ativa !== false
-    }));
-  }
-
-  function registrarAuditoria(acao, detalhe) {
-    const atual = lerJson(CHAVE_AUDITORIA, []);
-    const lista = Array.isArray(atual) ? atual : [];
-    lista.unshift({
-      id: `aud-${Date.now()}`,
-      acao: String(acao || ''),
-      detalhe: String(detalhe || ''),
-      em: Date.now()
-    });
-    salvarJson(CHAVE_AUDITORIA, lista.slice(0, 60));
-  }
-
-  function chavesDeConta(conta) {
-    if (!conta || typeof conta !== 'object') return [];
-    return [
-      conta.id,
-      conta.firebaseUid,
-      conta.email,
-      conta.usuario,
-      conta.barbeiroId
-    ]
-      .map((v) => normalizarId(v))
-      .filter(Boolean);
-  }
-
-  function ehSessaoAtual(conta, sessao) {
-    if (!conta || !sessao) return false;
-    const chavesSessao = new Set(chavesDeConta(sessao));
-    if (chavesSessao.size === 0) return false;
-    return chavesDeConta(conta).some((k) => chavesSessao.has(k));
-  }
-
-  function isContaFirebase(conta) {
-    const temUidReal = Boolean(String(conta?.firebaseUid || '').trim());
-    return temUidReal && conta?.syncFirebase !== false;
-  }
-
-  function obterBarbeariaMaisFrequentada(conta, fila, historico) {
-    const contagem = new Map();
-    const idConta = normalizarId(conta?.id);
-    const nomeConta = normalizarId(conta?.nome);
-    const userConta = normalizarId(conta?.usuario);
-
-    const somar = (barbId) => {
-      const b = normalizarId(barbId);
-      if (!b) return;
-      contagem.set(b, (contagem.get(b) || 0) + 1);
-    };
-
-    const bateCliente = (item) => {
-      if (!item) return false;
-      const cId = normalizarId(item.clienteId);
-      const cNome = normalizarId(item.clienteNome || item.nome);
-      const cUser = normalizarId(item.usuario);
-      return (
-        (idConta && cId && cId === idConta) ||
-        (nomeConta && cNome && cNome === nomeConta) ||
-        (userConta && cUser && cUser === userConta)
-      );
-    };
-
-    (Array.isArray(historico) ? historico : []).forEach((h) => {
-      if (bateCliente(h)) somar(h.barbeiroId);
-    });
-    (Array.isArray(fila) ? fila : []).forEach((f) => {
-      if (bateCliente(f)) somar(f.barbeiroId);
-    });
-
-    let melhorId = '';
-    let maiorQtd = 0;
-    contagem.forEach((qtd, barbId) => {
-      if (qtd > maiorQtd) {
-        maiorQtd = qtd;
-        melhorId = barbId;
-      }
-    });
-
-    return melhorId ? { id: melhorId, qtd: maiorQtd } : null;
-  }
-
-  async function excluirUsuarioNoFirebaseAuth(conta) {
-    const uid = String(conta?.firebaseUid || '').trim();
-    const email = String(conta?.email || '').trim().toLowerCase();
-    if (!uid && !email) return;
-
-    try {
-      await fetch(URL_API_EXCLUIR, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid: uid || undefined, email: email || undefined })
+      backdrop.querySelector('#formNovaCadeiraAdmin')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const nome = backdrop.querySelector('#inputNomeCadeiraAdmin')?.value.trim();
+        if (!nome) return;
+        const mapa = D.lerMapaCadeiras();
+        const atual = Array.isArray(mapa[id]) ? mapa[id] : [];
+        atual.push({ id: `cad-${Date.now()}`, nome, ativa: true });
+        mapa[id] = atual;
+        D.salvarMapaCadeiras(mapa);
+        D.registrarAuditoria('cadeira', `Cadeira "${nome}" adicionada em ${id}`);
+        renderizarModal();
       });
-    } catch (err) {
-      console.warn('Falha ao excluir no Firebase Auth:', err);
-    }
+
+      backdrop.querySelectorAll('[data-toggle-cad]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.toggleCad;
+          const mapa = D.lerMapaCadeiras();
+          mapa[id] = (Array.isArray(mapa[id]) ? mapa[id] : []).map((c) =>
+            String(c.id) === String(cid) ? { ...c, ativa: !(c.ativa !== false) } : c
+          );
+          D.salvarMapaCadeiras(mapa);
+          renderizarModal();
+        });
+      });
+
+      backdrop.querySelectorAll('[data-del-cad]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.delCad;
+          if (!window.confirm('Excluir esta cadeira?')) return;
+          const mapa = D.lerMapaCadeiras();
+          mapa[id] = (Array.isArray(mapa[id]) ? mapa[id] : []).filter((c) => String(c.id) !== String(cid));
+          D.salvarMapaCadeiras(mapa);
+          renderizarModal();
+        });
+      });
+    };
+
+    renderizarModal();
+    backdrop.classList.remove('oculto');
+    backdrop.onclick = (ev) => {
+      if (ev.target === backdrop) fechar();
+    };
   }
 
-  function registarExclusaoContas(contasAlvo) {
-    const excluidas = new Set(lerJson(CHAVE_EXCLUIDAS, []));
-    (Array.isArray(contasAlvo) ? contasAlvo : []).forEach((c) => {
-      chavesDeConta(c).forEach((k) => excluidas.add(k));
-      if (typeof window.NaReguaSync?.marcarContaExcluidaNaNuvem === 'function') {
-        try {
-          window.NaReguaSync.marcarContaExcluidaNaNuvem(c);
-        } catch (_) {}
+  function abrirModalDadosConta(conta, iniciarEmEdicao = false) {
+    if (!conta) return;
+    let backdrop = document.getElementById('modalDadosBarbeiroAdmin');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'modalDadosBarbeiroAdmin';
+      backdrop.className = 'modal-conta-backdrop oculto';
+      document.body.appendChild(backdrop);
+    }
+
+    const sessao = window.NaReguaCorpo?.obterSessao?.();
+    let modoEdicao = Boolean(iniciarEmEdicao);
+    const fechar = () => backdrop.classList.add('oculto');
+
+    const renderizarConteudoModal = (c) => {
+      const barbId = D.normalizarId(c.barbeiroId || '');
+      const urlId = barbId ? (window.NaReguaPix?.construirUrlBarbearia?.(barbId) || '') : '';
+      const criadoTexto = c.criadoEm ? new Date(Number(c.criadoEm)).toLocaleString('pt-BR') : 'Não informado';
+      const vencTexto = c.expiraEm ? new Date(Number(c.expiraEm)).toLocaleDateString('pt-BR') : '—';
+      const vencInput = c.expiraEm ? new Date(Number(c.expiraEm)).toISOString().slice(0, 10) : '';
+      const temUidReal = Boolean(String(c.firebaseUid || '').trim());
+      const syncTexto = temUidReal
+        ? `Vinculado ao Firebase Auth (${c.firebaseUid})`
+        : 'Sem UID do Firebase Auth (apenas local / naregua_contas_v2)';
+      const podeExcluir = !D.ehSessaoAtual(c, sessao);
+      const bloqueada = Boolean(c.bloqueadaManual || c.suspensa);
+
+      const fila = D.lerJson(D.CHAVE_FILA, []);
+      const historico = D.lerJson(D.CHAVE_HISTORICO, []);
+      const freq = c.perfil === 'cliente' ? D.obterBarbeariaMaisFrequentada(c, fila, historico) : null;
+
+      if (!modoEdicao) {
+        backdrop.innerHTML = `
+          <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Dados cadastrais da conta">
+            <div class="modal-conta-topo">
+              <h2>Dados cadastrais</h2>
+              <button type="button" id="btnFecharDadosBarbX" class="btn-acao-sm btn-editar">✕</button>
+            </div>
+            <div style="display:grid;gap:8px;font-size:0.9rem;margin-top:8px;">
+              <div><strong>Nome:</strong> ${D.escaparHtml(c.nome || 'Não informado')}</div>
+              ${c.perfil === 'barbeiro' ? `<div><strong>Barbearia:</strong> ${D.escaparHtml(c.barbearia || c.nome || 'Não informado')}</div>` : ''}
+              <div><strong>Perfil:</strong> ${D.escaparHtml(c.perfil || 'cliente')}</div>
+              <div><strong>Status:</strong> ${bloqueada ? '<span style="color:#f87171;">Bloqueada / Suspensa</span>' : '<span style="color:#4ade80;">Ativa</span>'}</div>
+              ${barbId ? `<div><strong>ID da barbearia:</strong> ${D.escaparHtml(barbId)}</div>` : ''}
+              ${freq ? `<div><strong>ID que mais frequenta:</strong> ${D.escaparHtml(freq.id)} (${freq.qtd} visita(s))</div>` : ''}
+              <div><strong>E-mail:</strong> ${D.escaparHtml(c.email || 'Não informado')}</div>
+              <div><strong>Utilizador:</strong> ${D.escaparHtml(c.usuario || 'Não informado')}</div>
+              <div><strong>WhatsApp:</strong> ${D.escaparHtml(c.whatsapp || 'Não informado')}</div>
+              <div><strong>CPF:</strong> ${D.escaparHtml(D.formatarCpf(c.cpf))}</div>
+              <div><strong>Senha local:</strong> ${c.senha ? D.escaparHtml(c.senha) : '<em>Oculta / gerida pelo Firebase</em>'}</div>
+              <div><strong>Status Firebase:</strong> ${D.escaparHtml(syncTexto)}</div>
+              <div><strong>Criada em:</strong> ${criadoTexto}</div>
+              ${c.perfil === 'barbeiro' ? `<div><strong>Vencimento:</strong> ${vencTexto}</div>` : ''}
+              ${urlId ? `<div style="word-break:break-all;"><strong>Link:</strong> ${D.escaparHtml(urlId)}</div>` : ''}
+            </div>
+            <div class="conta-acoes-stack" style="margin-top:16px;">
+              <button type="button" id="btnEntrarEdicaoModalBarb" class="auth-submit">✏️ Editar dados cadastrais</button>
+              <button type="button" id="btnTrocarSenhaModalBarb" class="auth-aba">🔑 Trocar senha local</button>
+              ${
+                c.perfil === 'barbeiro'
+                  ? `<button type="button" id="btnRenovarModalBarb" class="auth-aba" style="color:#4ade80;border-color:rgba(74,222,128,0.45);">➕ Renovar +30 dias</button>
+                     ${urlId ? `<button type="button" id="btnCopiarLinkModalBarb" class="auth-aba">🔗 Copiar link da barbearia</button>` : ''}`
+                  : ''
+              }
+              <button type="button" id="btnBloquearModalConta" class="auth-aba" style="color:${bloqueada ? '#4ade80' : '#facc15'};">
+                ${bloqueada ? '🔓 Desbloquear conta' : '🔒 Bloquear / Suspender conta'}
+              </button>
+              ${
+                podeExcluir
+                  ? `<button type="button" id="btnExcluirModalConta" class="btn-perigo-conta">🗑️ Excluir conta</button>`
+                  : ''
+              }
+              <button type="button" id="btnFecharDadosBarb" class="auth-aba">Fechar</button>
+            </div>
+          </div>
+        `;
+
+        backdrop.querySelector('#btnFecharDadosBarbX')?.addEventListener('click', fechar);
+        backdrop.querySelector('#btnFecharDadosBarb')?.addEventListener('click', fechar);
+        backdrop.querySelector('#btnEntrarEdicaoModalBarb')?.addEventListener('click', () => {
+          modoEdicao = true;
+          renderizarConteudoModal(c);
+        });
+
+        backdrop.querySelector('#btnTrocarSenhaModalBarb')?.addEventListener('click', () => {
+          const nova = window.prompt('Digite a nova senha local para esta conta:');
+          if (!nova || !nova.trim()) return;
+          const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((item) =>
+            String(item.id) === String(c.id) ? { ...item, senha: nova.trim() } : item
+          );
+          window.NaReguaCorpo?.salvarContas?.(atual);
+          D.registrarAuditoria('senha', `Senha local alterada (${c.email || c.usuario || c.id})`);
+          c.senha = nova.trim();
+          alert('Senha local atualizada!');
+          renderizarConteudoModal(c);
+          window.NaReguaAdmin?.renderizar?.();
+        });
+
+        backdrop.querySelector('#btnRenovarModalBarb')?.addEventListener('click', () => {
+          let atualizada = null;
+          const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((item) => {
+            if (String(item.id) === String(c.id)) {
+              atualizada = D.renovarValidade30Dias(D.garantirValidadeBarbeiro(item));
+              return atualizada;
+            }
+            return item;
+          });
+          window.NaReguaCorpo?.salvarContas?.(atual);
+          D.registrarAuditoria('renovacao', `Barbearia ${c.barbeiroId || c.id} renovada +30 dias`);
+          renderizarConteudoModal(atualizada || c);
+          window.NaReguaAdmin?.renderizar?.();
+        });
+
+        backdrop.querySelector('#btnCopiarLinkModalBarb')?.addEventListener('click', async () => {
+          if (!urlId) return;
+          try {
+            await navigator.clipboard.writeText(urlId);
+            alert('Link copiado!');
+          } catch (_) {}
+        });
+
+        backdrop.querySelector('#btnBloquearModalConta')?.addEventListener('click', () => {
+          let atualizada = null;
+          const atual = (window.NaReguaCorpo?.lerContas?.() || []).map((item) => {
+            if (String(item.id) === String(c.id)) {
+              const novoBloq = !Boolean(item.bloqueadaManual);
+              atualizada = { ...item, bloqueadaManual: novoBloq, suspensa: novoBloq };
+              return atualizada;
+            }
+            return item;
+          });
+          window.NaReguaCorpo?.salvarContas?.(atual);
+          D.registrarAuditoria(
+            'bloqueio',
+            `Conta ${c.nome || c.email || c.id} ${atualizada?.bloqueadaManual ? 'bloqueada' : 'desbloqueada'}`
+          );
+          renderizarConteudoModal(atualizada || c);
+          window.NaReguaAdmin?.renderizar?.();
+        });
+
+        backdrop.querySelector('#btnExcluirModalConta')?.addEventListener('click', () => {
+          if (!podeExcluir) return;
+          if (!window.confirm(`Excluir permanentemente a conta "${c.nome || c.email || c.usuario}"?`)) return;
+          const chavesAlvo = new Set(D.chavesDeConta(c));
+          D.aplicarExclusaoESalvar(
+            (item) => String(item.id) === String(c.id) || D.chavesDeConta(item).some((k) => chavesAlvo.has(k)),
+            [c],
+            `Conta ${c.email || c.usuario || c.id} excluída`
+          );
+          fechar();
+          window.NaReguaAdmin?.renderizar?.();
+        });
+        return;
       }
-      excluirUsuarioNoFirebaseAuth(c);
-    });
-    const arr = Array.from(excluidas).slice(-500);
-    salvarJson(CHAVE_EXCLUIDAS, arr);
-    return new Set(arr);
-  }
 
-  function aplicarExclusaoESalvar(predicadoRemover, alvosParaRegisto = [], rotuloAuditoria = 'Exclusão') {
-    const excluidas = registarExclusaoContas(alvosParaRegisto);
-    const atuais = window.NaReguaCorpo?.lerContas?.() || [];
-    const restantes = atuais.filter((c) => {
-      if (predicadoRemover(c)) {
-        chavesDeConta(c).forEach((k) => excluidas.add(k));
-        return false;
-      }
-      return !chavesDeConta(c).some((k) => excluidas.has(k));
-    });
-    salvarJson(CHAVE_EXCLUIDAS, Array.from(excluidas).slice(-500));
-    window.NaReguaCorpo?.salvarContas?.(restantes);
-    window.NaReguaSync?.forcarSyncContas?.();
-    registrarAuditoria('exclusao', rotuloAuditoria);
-  }
+      backdrop.innerHTML = `
+        <div class="modal-conta-card" role="dialog" aria-modal="true" aria-label="Editar dados cadastrais">
+          <div class="modal-conta-topo">
+            <h2>Editar dados</h2>
+            <button type="button" id="btnFecharDadosBarbX" class="btn-acao-sm btn-editar">✕</button>
+          </div>
+          <form id="formEditarDadosContaAdmin" class="auth-form" style="margin-top:10px;">
+            <label class="auth-campo">
+              <span>Nome completo</span>
+              <input type="text" id="editContaNome" value="${D.escaparHtml(c.nome || '')}" required />
+            </label>
+            <label class="auth-campo">
+              <span>Perfil</span>
+              <select id="editContaPerfil">
+                <option value="cliente" ${c.perfil === 'cliente' ? 'selected' : ''}>Cliente</option>
+                <option value="barbeiro" ${c.perfil === 'barbeiro' ? 'selected' : ''}>Barbeiro</option>
+              </select>
+            </label>
+            <div id="editBlocoBarbeiro" style="display:${c.perfil === 'barbeiro' ? 'grid' : 'none'};gap:10px;">
+              <label class="auth-campo">
+                <span>Nome da barbearia</span>
+                <input type="text" id="editContaBarbearia" value="${D.escaparHtml(c.barbearia || c.nome || '')}" />
+              </label>
+              <label class="auth-campo">
+                <span>ID da barbearia (link)</span>
+                <input type="text" id="editContaBarbId" value="${D.escaparHtml(barbId)}" placeholder="ex: barbeariateste" />
+              </label>
+              <label class="auth-campo">
+                <span>Data de vencimento</span>
+                <input type="date" id="editContaVencimento" value="${D.escaparHtml(vencInput)}" />
+              </label>
+            </div>
+            <label class="auth-campo">
+              <span>E-mail</span>
+              <input type="email" id="editContaEmail" value="${D.escaparHtml(c.email || '')}" />
+            </label>
+            <label class="auth-campo">
+              <span>Utilizador</span>
+              <input type="text" id="editContaUsuario" value="${D.escaparHtml(c.usuario || '')}" />
+            </label>
+            <label class="auth-campo">
+              <span>WhatsApp</span>
+              <input type="text" id="editContaWhatsapp" value="${D.escaparHtml(c.whatsapp || '')}" placeholder="(21) 99999-9999" />
+            </label>
+            <label class="auth-campo">
+              <span>CPF</span>
+              <input type="text" id="editContaCpf" value="${D.escaparHtml(D.formatarCpf(c.cpf) === 'Não informado' ? '' : D.formatarCpf(c.cpf))}" inputmode="numeric" placeholder="000.000.000-00" />
+            </label>
+            <div id="erroEditarContaAdmin" class="auth-erro"></div>
+            <div class="conta-acoes-stack" style="margin-top:8px;">
+              <button type="submit" class="auth-submit">💾 Salvar alterações</button>
+              <button type="button" id="btnCancelarEdicaoModalBarb" class="auth-aba">Cancelar</button>
+            </div>
+          </form>
+        </div>
+      `;
 
-  function badgeSyncFirebase(conta) {
-    return isContaFirebase(conta)
-      ? `<span class="nr-badge nr-badge-ok">● Firebase</span>`
-      : `<span class="nr-badge nr-badge-erro">● Só local / Pendente</span>`;
-  }
+      backdrop.querySelector('#btnFecharDadosBarbX')?.addEventListener('click', fechar);
+      backdrop.querySelector('#btnCancelarEdicaoModalBarb')?.addEventListener('click', () => {
+        modoEdicao = false;
+        renderizarConteudoModal(c);
+      });
 
-  function garantirValidadeBarbeiro(conta) {
-    if (!conta || conta.perfil !== 'barbeiro') return conta;
-    const agora = Date.now();
-    const criadoEm = Number(conta.criadoEm) || agora;
-    const expiraEm = Number(conta.expiraEm) || criadoEm + DIAS_VALIDADE * MS_DIA;
-    return {
-      ...conta,
-      criadoEm,
-      expiraEm,
-      suspensa: Boolean(conta.bloqueadaManual) || expiraEm <= agora
+      const selectPerfil = backdrop.querySelector('#editContaPerfil');
+      const blocoBarb = backdrop.querySelector('#editBlocoBarbeiro');
+      selectPerfil?.addEventListener('change', () => {
+        if (blocoBarb) {
+          blocoBarb.style.display = selectPerfil.value === 'barbeiro' ? 'grid' : 'none';
+        }
+      });
+
+      backdrop.querySelector('#formEditarDadosContaAdmin')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const nome = backdrop.querySelector('#editContaNome')?.value.trim() || '';
+        const perfil = backdrop.querySelector('#editContaPerfil')?.value || 'cliente';
+        const barbearia = backdrop.querySelector('#editContaBarbearia')?.value.trim() || '';
+        const novoBarbId = D.normalizarId(backdrop.querySelector('#editContaBarbId')?.value || '');
+        const vencStr = backdrop.querySelector('#editContaVencimento')?.value || '';
+        const email = backdrop.querySelector('#editContaEmail')?.value.trim().toLowerCase() || '';
+        const usuario = backdrop.querySelector('#editContaUsuario')?.value.trim().toLowerCase() || email;
+        const whatsapp = backdrop.querySelector('#editContaWhatsapp')?.value.trim() || '';
+        const cpfLimpo = D.limparCpf(backdrop.querySelector('#editContaCpf')?.value || '');
+        const erroEl = backdrop.querySelector('#erroEditarContaAdmin');
+
+        if (!nome) {
+          if (erroEl) erroEl.textContent = 'O nome não pode ficar vazio.';
+          return;
+        }
+        if (cpfLimpo && cpfLimpo.length !== 11) {
+          if (erroEl) erroEl.textContent = 'O CPF deve ter 11 dígitos ou ficar em branco.';
+          return;
+        }
+        if (perfil === 'barbeiro' && !novoBarbId) {
+          if (erroEl) erroEl.textContent = 'Informe o ID da barbearia.';
+          return;
+        }
+
+        const contasAtuais = window.NaReguaCorpo?.lerContas?.() || [];
+        let expiraEm = c.expiraEm;
+        if (perfil === 'barbeiro' && vencStr) {
+          const ts = new Date(`${vencStr}T23:59:59`).getTime();
+          if (!Number.isNaN(ts)) expiraEm = ts;
+        }
+
+        let contaAtualizada = null;
+        const listaNova = contasAtuais.map((item) => {
+          if (String(item.id) !== String(c.id)) return item;
+          contaAtualizada = {
+            ...item,
+            nome,
+            perfil,
+            email,
+            usuario,
+            whatsapp,
+            cpf: cpfLimpo || item.cpf || '',
+            ...(perfil === 'barbeiro'
+              ? {
+                  barbearia: barbearia || nome,
+                  barbeiroId: novoBarbId,
+                  expiraEm: expiraEm || Date.now() + D.DIAS_VALIDADE * D.MS_DIA,
+                  suspensa: Boolean(item.bloqueadaManual) || (expiraEm || Date.now()) <= Date.now()
+                }
+              : {})
+          };
+          return contaAtualizada;
+        });
+
+        window.NaReguaCorpo?.salvarContas?.(listaNova);
+        D.registrarAuditoria('edicao', `Dados editados para ${nome} (${c.id})`);
+        modoEdicao = false;
+        renderizarConteudoModal(contaAtualizada || c);
+        window.NaReguaAdmin?.renderizar?.();
+      });
+    };
+
+    renderizarConteudoModal(conta);
+    backdrop.classList.remove('oculto');
+    backdrop.onclick = (ev) => {
+      if (ev.target === backdrop) fechar();
     };
   }
 
-  function obterStatusValidade(conta) {
-    const agora = Date.now();
-    const expiraEm = Number(conta?.expiraEm) || agora + DIAS_VALIDADE * MS_DIA;
-    const diasRestantes = Math.max(0, Math.ceil((expiraEm - agora) / MS_DIA));
-    const bloqueada = Boolean(conta?.bloqueadaManual) || diasRestantes <= 0;
-
-    if (bloqueada) {
-      return {
-        diasRestantes,
-        suspensa: true,
-        alerta: true,
-        classeBadge: 'nr-badge nr-badge-erro',
-        texto: conta?.bloqueadaManual ? 'Bloqueada' : 'Vencida (0d)',
-        border: 'rgba(248,113,113,0.65)'
-      };
-    }
-
-    if (diasRestantes <= ALERTA_DIAS) {
-      return {
-        diasRestantes,
-        suspensa: false,
-        alerta: true,
-        classeBadge: 'nr-badge nr-badge-alerta',
-        texto: `Vence em ${diasRestantes}d`,
-        border: 'rgba(250,204,21,0.55)'
-      };
-    }
-
-    return {
-      diasRestantes,
-      suspensa: false,
-      alerta: false,
-      classeBadge: 'nr-badge nr-badge-ok',
-      texto: `${diasRestantes}d restantes`,
-      border: 'rgba(74,222,128,0.45)'
-    };
-  }
-
-  function renovarValidade30Dias(conta) {
-    const agora = Date.now();
-    const base = Math.max(agora, Number(conta?.expiraEm) || 0);
-    return {
-      ...conta,
-      criadoEm: Number(conta?.criadoEm) || agora,
-      expiraEm: base + DIAS_VALIDADE * MS_DIA,
-      bloqueadaManual: false,
-      suspensa: false
-    };
-  }
-
-  function obterBarbeiros(contas) {
-    return contas
-      .filter((c) => c && c.perfil === 'barbeiro')
-      .map((c) => {
-        const validada = garantirValidadeBarbeiro(c);
-        return {
-          id: normalizarId(validada.barbeiroId || validada.id),
-          nome: validada.barbearia || validada.nome || validada.email || validada.usuario || 'Barbeiro',
-          conta: validada
-        };
-      })
-      .filter((b) => b.id);
-  }
-
-  function obterPixAdmin() {
-    return {
-      chave: '',
-      valorMensalidade: '29,00',
-      mensagem: 'Olá! Sua mensalidade do app Na Régua está próxima do vencimento. Segue a chave PIX para renovação (+30 dias):',
-      ...lerJson(CHAVE_PIX_ADMIN, {})
-    };
-  }
-
-  function construirBackupPayload() {
-    const dados = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith('naregua_')) continue;
-      try {
-        dados[k] = JSON.parse(localStorage.getItem(k));
-      } catch (_) {}
-    }
-    return { app: 'Na Régua', versao: 3, exportadoEm: new Date().toISOString(), dados };
-  }
-
-  function aplicarBackupPayload(payload) {
-    const dados = payload?.dados && typeof payload.dados === 'object' ? payload.dados : payload;
-    if (!dados || typeof dados !== 'object') return false;
-    Object.entries(dados).forEach(([k, v]) => {
-      if (!String(k).startsWith('naregua_')) return;
-      try {
-        localStorage.setItem(k, JSON.stringify(v));
-      } catch (_) {}
-    });
-    salvarJson(CHAVE_BACKUP_META, { ultimaRestauracao: new Date().toISOString() });
-    registrarAuditoria('backup', 'Restauração de JSON aplicada');
-    document.dispatchEvent(new CustomEvent('naregua:estado-alterado'));
-    return true;
-  }
-
-  window.NaReguaAdminDados = {
-    CHAVE_FILA,
-    CHAVE_HISTORICO,
-    CHAVE_PIX_ADMIN,
-    CHAVE_SUPORTE,
-    CHAVE_BACKUP_META,
-    CHAVE_AUDITORIA,
-    DIAS_VALIDADE,
-    MS_DIA,
-    ALERTA_DIAS,
-    lerJson,
-    salvarJson,
-    normalizarId,
-    escaparHtml,
-    limparCpf,
-    formatarCpf,
-    lerMapaCadeiras,
-    salvarMapaCadeiras,
-    obterCadeirasBarbearia,
-    registrarAuditoria,
-    chavesDeConta,
-    ehSessaoAtual,
-    isContaFirebase,
-    obterBarbeariaMaisFrequentada,
-    aplicarExclusaoESalvar,
-    badgeSyncFirebase,
-    garantirValidadeBarbeiro,
-    obterStatusValidade,
-    renovarValidade30Dias,
-    obterBarbeiros,
-    obterPixAdmin,
-    construirBackupPayload,
-    aplicarBackupPayload
+  window.NaReguaAdminModais = {
+    abrirModalCadeiras,
+    abrirModalDadosConta
   };
 })();

@@ -72,6 +72,15 @@
     return limpo && limpo.includes('@') ? limpo : '';
   }
 
+  function usuarioParaEmailLogin(usuarioOuEmail) {
+    const raw = String(usuarioOuEmail || '').trim().toLowerCase();
+    if (!raw) return '';
+    // Mantém compatibilidade com contas antigas criadas com e-mail real
+    if (raw.includes('@') && raw.includes('.')) return raw;
+    const limpo = raw.replace(/^@+/, '').replace(/[^a-z0-9._-]/g, '');
+    return limpo ? `${limpo}@naregua.app` : '';
+  }
+
   function removerSenhaDaConta(conta) {
     if (!conta || typeof conta !== 'object') return conta;
     const copia = { ...conta };
@@ -261,6 +270,7 @@
         firebaseUid: user.uid,
         syncFirebase: true,
         email: emailNorm,
+        emailRecuperacao: extras.emailRecuperacao || anterior.emailRecuperacao || '',
         usuario: anterior.usuario || usuarioBase,
         nome: extras.nome || anterior.nome || user.displayName || emailNorm.split('@')[0],
         perfil: perfilFinal,
@@ -514,6 +524,7 @@
     FAMILIAS_FONTE,
     obterAuthFirebase,
     normalizarEmail,
+    usuarioParaEmailLogin,
     removerSenhaDaConta,
     limparSenhaSeSincronizado,
     normalizarUsuario,

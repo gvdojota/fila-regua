@@ -642,3 +642,67 @@ body[data-tema="verde"] #rodapeApp {
   background: rgba(6, 20, 16, 0.94) !important;
   border-color: rgba(212, 175, 55, 0.22) !important;
 }
+/* ===== TELA CRIAR CONTA (BARBEIRO + BOTÃO PAGAR DEPOIS) ===== */
+#nrAvisoPlanoBarbeiro {
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(74, 222, 128, 0.45) !important;
+  background: rgba(22, 163, 74, 0.14) !important;
+  margin: 10px 0 6px !important;
+  text-align: left !important;
+}
+
+#nrAvisoPlanoBarbeiro.oculto-ux,
+#nrCamposBarbeiroExtra.oculto-ux,
+#nrWrapPagarDepois.oculto-ux {
+  display: none !important;
+}
+
+#nrCamposBarbeiroExtra {
+  display: grid !important;
+  gap: 10px !important;
+  margin: 6px 0 10px !important;
+}
+
+.nr-indicacao-card {
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(212, 175, 55, 0.38) !important;
+  background: rgba(212, 175, 55, 0.08) !important;
+  display: grid !important;
+  gap: 6px !important;
+}
+
+.nr-indicacao-card small {
+  color: #facc15 !important;
+  font-size: 0.78rem !important;
+  line-height: 1.3 !important;
+}
+
+#nrWrapPagarDepois {
+  margin-top: 10px !important;
+  width: 100% !important;
+}
+
+#btnPagarDepoisDiscreto {
+  width: 100% !important;
+  padding: 11px 14px !important;
+  border-radius: 12px !important;
+  background: rgba(250, 204, 21, 0.12) !important;
+  border: 1.5px solid rgba(250, 204, 21, 0.5) !important;
+  color: #facc15 !important;
+  font-size: 0.86rem !important;
+  font-weight: 800 !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+#btnPagarDepoisDiscreto:hover {
+  background: rgba(250, 204, 21, 0.22) !important;
+  border-color: #facc15 !important;
+}
+
+#modalPixCadastroBarbeiro {
+  z-index: 99999 !important;
+}

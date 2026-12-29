@@ -87,6 +87,13 @@
     return ks[0] || '';
   }
 
+  function temUidFirebase(c) {
+    if (typeof window.NaReguaFirebaseGuard?.temUidFirebase === 'function') {
+      return window.NaReguaFirebaseGuard.temUidFirebase(c);
+    }
+    return Boolean(c && String(c.firebaseUid || '').trim());
+  }
+
   function obterExcluidasSet() {
     try {
       const raw = JSON.parse(localStorage.getItem(CHAVE_EXCLUIDAS) || '[]');
@@ -139,10 +146,9 @@
   function mesclarContas(localRaw, nuvemRaw) {
     try {
       const excluidas = obterExcluidasSet();
-      const localArr = JSON.parse(localRaw || '[]');
       const nuvemArr = JSON.parse(nuvemRaw || '[]');
-      if (!Array.isArray(localArr) || !Array.isArray(nuvemArr)) {
-        return { valor: nuvemRaw, precisaSubir: false };
+      if (!Array.isArray(nuvemArr)) {
+        return { valor: '[]', precisaSubir: false };
       }
 
       const mapa = new Map();
@@ -150,30 +156,18 @@
 
       nuvemArr.forEach((c) => {
         if (!c) return;
-        if (chavesConta(c).some((k) => excluidas.has(k))) {
+        if (!temUidFirebase(c) || chavesConta(c).some((k) => excluidas.has(k))) {
           removeuDaNuvem = true;
           return;
         }
         const k = chaveUnicaConta(c);
-        if (k) mapa.set(k, c);
-      });
-
-      let precisaSubir = removeuDaNuvem;
-      localArr.forEach((c) => {
-        if (!c) return;
-        if (chavesConta(c).some((k) => excluidas.has(k))) return;
-        const k = chaveUnicaConta(c);
-        if (!k) return;
-        if (!mapa.has(k)) {
-          mapa.set(k, { ...c, syncFirebase: true });
-          precisaSubir = true;
-        }
+        if (k) mapa.set(k, { ...c, syncFirebase: true });
       });
 
       const mesclada = Array.from(mapa.values());
       return {
         valor: JSON.stringify(mesclada),
-        precisaSubir
+        precisaSubir: removeuDaNuvem
       };
     } catch (_) {
       return { valor: nuvemRaw, precisaSubir: false };
@@ -260,7 +254,7 @@
       const contas = JSON.parse(contasRaw || '[]');
       if (!Array.isArray(contas)) return;
       const lojasPublicas = contas
-        .filter((c) => c && c.perfil === 'barbeiro')
+        .filter((c) => c && c.perfil === 'barbeiro' && temUidFirebase(c))
         .map((c) => ({
           id: String(c.barbeiroId || c.id || '').trim().toLowerCase(),
           nome: c.barbearia || c.nome || c.usuario || 'Barbearia',
@@ -284,7 +278,7 @@
     try {
       const parsed = JSON.parse(atual);
       const filtrada = Array.isArray(parsed)
-        ? parsed.filter((c) => !chavesConta(c).some((k) => excluidas.has(k)))
+        ? parsed.filter((c) => temUidFirebase(c) && !chavesConta(c).some((k) => excluidas.has(k)))
         : parsed;
       const serializada = JSON.stringify(filtrada);
       aplicandoDaNuvem = true;
